@@ -69,12 +69,17 @@ Theme-specific mechanics layered on top of base poker:
   - `advanced`: Position-aware, stage-adaptive strategy with aggression tuning
 
 ### Data Management (`data/`)
-- **`models.py`**: Data classes (CharacterData, StandData)
-- **`loader.py`**: Parses `character.txt` and `STAND.txt` (tab-delimited text files with UTF-8/GBK encoding fallback)
+- **`models.py`**: Data classes (CharacterData, StandData) - Legacy support
+- **`loader.py`**: Parses `character.txt` and `STAND.txt` (tab-delimited text files) - Legacy support
+- **`json_loader.py`**: **NEW** JSON data loader (recommended)
 
-Data files are located in `data/` directory:
-- `data/character.txt`: Character name, destiny card, skill name, skill description, fate effect
-- `data/STAND.txt`: Stand name, task description, reward ability
+Data files (use JSON format for new development):
+- `data/characters.json`: **RECOMMENDED** Character definitions with skills and fate cards
+- `data/stands.json`: **RECOMMENDED** Stand tasks and rewards
+- `data/character.txt`: Legacy format (kept for backward compatibility)
+- `data/STAND.txt`: Legacy format (kept for backward compatibility)
+
+**See `docs/DATA_MAINTENANCE_GUIDE.md` for detailed data maintenance instructions.**
 
 ### User Interface (`ui/`)
 - **`console_ui.py`**: Console-based UI with Chinese language display for game state, player hands, task progress, and character selection

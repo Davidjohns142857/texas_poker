@@ -1,0 +1,144 @@
+{
+  "version": "1.0",
+  "description": "JoJo characters data for Texas Hold'em poker game",
+  "characters": [
+    {
+      "id": "jotaro",
+      "name": "空条承太郎",
+      "skill": {
+        "name": "欧拉！",
+        "description": "Triggers when any card is revealed (community cards). Gains 5 chips per card revealed. Implementation: Listen to AFTER_FLOP, AFTER_TURN, AFTER_RIVER trigger points, add 5 chips to player for each community card revealed.",
+        "display_description": "每当场上有一张牌被翻开（开牌、发出公共牌），获得5枚筹码。",
+        "trigger_points": ["AFTER_FLOP", "AFTER_TURN", "AFTER_RIVER"],
+        "effect_type": "chip_gain",
+        "effect_params": {
+          "chips_per_card": 5
+        }
+      },
+      "fate_card": {
+        "suit": "SPADES",
+        "rank": "ACE",
+        "display": "黑桃A"
+      },
+      "fate_effect": {
+        "type": "immediate_fold",
+        "description": "Player must fold immediately when this card is revealed. Implementation: Set player.is_active = False and call player.fold().",
+        "display_description": "立即弃牌"
+      }
+    },
+    {
+      "id": "dio",
+      "name": "迪奥",
+      "skill": {
+        "name": "木大！",
+        "description": "Gains 5 chips when any player folds. Loses 10 chips at showdown. Implementation: Listen to PLAYER_FOLD trigger point to add 5 chips, listen to SHOWDOWN trigger point to subtract 10 chips.",
+        "display_description": "每当一位玩家弃牌，获得5枚筹码；当有人开牌时，失去10枚筹码",
+        "trigger_points": ["PLAYER_FOLD", "SHOWDOWN"],
+        "effect_type": "conditional_chip_change",
+        "effect_params": {
+          "chips_on_fold": 5,
+          "chips_on_showdown": -10
+        }
+      },
+      "fate_card": {
+        "suit": "HEARTS",
+        "rank": "ACE",
+        "display": "红桃A"
+      },
+      "fate_effect": {
+        "type": "gain_chips",
+        "description": "Player gains 100 chips immediately. Implementation: player.chips += 100",
+        "display_description": "获得100枚筹码",
+        "effect_params": {
+          "chips": 100
+        }
+      }
+    },
+    {
+      "id": "joseph",
+      "name": "乔瑟夫乔斯达",
+      "skill": {
+        "name": "逃跑",
+        "description": "When this player has the lowest chips, can fold by paying only half of current bet. Implementation: At BEFORE_BETTING trigger point, check if player has lowest chips, allow special fold action that refunds half of current_bet.",
+        "display_description": "当筹码数最少时，可以仅支付当前押注的一半筹码来弃牌",
+        "trigger_points": ["BEFORE_BETTING"],
+        "effect_type": "special_fold",
+        "effect_params": {
+          "refund_ratio": 0.5,
+          "condition": "lowest_chips"
+        }
+      },
+      "fate_card": {
+        "suit": "SPADES|HEARTS",
+        "rank": "JACK",
+        "display": "黑桃/红桃J"
+      },
+      "fate_effect": {
+        "type": "peek_card",
+        "description": "Player can peek at one hole card of another player. Implementation: Show UI to select target player and which hole card to view.",
+        "display_description": "可以观看场上一位玩家的一张底牌",
+        "effect_params": {
+          "num_cards": 1,
+          "target": "other_player"
+        }
+      }
+    },
+    {
+      "id": "giorno",
+      "name": "乔鲁诺乔巴拿",
+      "skill": {
+        "name": "秧歌star",
+        "description": "Before showdown, can pay 20 chips to increase one hole card's rank by 1 (suit unchanged). Implementation: At BEFORE_SHOWDOWN trigger point, offer option to pay 20 chips, select a hole card, increase rank (2->3, ..., K->A, A unchanged).",
+        "display_description": "在开牌前，可以支付20枚筹码，让自己的一张底牌点数+1（花色不变）",
+        "trigger_points": ["BEFORE_SHOWDOWN"],
+        "effect_type": "card_upgrade",
+        "effect_params": {
+          "cost": 20,
+          "upgrade_amount": 1,
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "DIAMONDS",
+        "rank": "ACE",
+        "display": "方片A"
+      },
+      "fate_effect": {
+        "type": "end_round",
+        "description": "All players get their bets back and round ends immediately. Implementation: Refund all current_bet to each player, set pot to 0, end round without showdown.",
+        "display_description": "所有玩家拿回自己的筹码，并结束这一局",
+        "effect_params": {
+          "refund_all": true
+        }
+      }
+    },
+    {
+      "id": "diavolo",
+      "name": "迪亚波罗",
+      "skill": {
+        "name": "黑帮老大",
+        "description": "Before river card is dealt, can change one hole card's suit (rank unchanged). Implementation: At BEFORE_RIVER trigger point, offer option to select a hole card and change its suit.",
+        "display_description": "在河牌被派发前，可以改变自己的一张底牌的花色（点数不变）",
+        "trigger_points": ["BEFORE_RIVER"],
+        "effect_type": "card_suit_change",
+        "effect_params": {
+          "cost": 0,
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "CLUBS",
+        "rank": "ACE",
+        "display": "梅花A"
+      },
+      "fate_effect": {
+        "type": "permanent_big_blind",
+        "description": "Player becomes big blind position until they win a round. Implementation: Set player.force_big_blind = True, clear this flag when player wins.",
+        "display_description": "直到下一次取胜前，永远是大盲注位",
+        "effect_params": {
+          "duration": "until_win"
+        }
+      }
+    }
+  ]
+}

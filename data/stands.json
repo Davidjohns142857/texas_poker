@@ -1,0 +1,76 @@
+{
+  "version": "1.0",
+  "description": "JoJo Stand tasks and rewards for Texas Hold'em poker game",
+  "stands": [
+    {
+      "id": "the_world",
+      "name": "世界",
+      "task": {
+        "type": "chip_gain_count",
+        "description": "Track total number of times any player gains chips (from any source: winning, skills, fate cards). Complete when count reaches 30.",
+        "display_description": "任意玩家获得30次筹码",
+        "target": 30,
+        "tracked_events": ["player_win", "skill_chip_gain", "fate_card_chip_gain"],
+        "scope": "any_player"
+      },
+      "reward": {
+        "type": "extra_betting_round",
+        "description": "After any betting round ends, player can choose to initiate one extra betting round. Can only be used once per game round. Implementation: At end of _run_betting_round(), check if player has this reward and hasn't used it this round, offer option to run another betting round.",
+        "display_description": "在任意一个下注轮次结束后，可以选择进行一个额外的下注轮次，每局限一次",
+        "max_uses_per_round": 1,
+        "activation_point": "after_betting_round",
+        "implementation_location": "game.py:_run_betting_round() - after normal betting completes"
+      }
+    },
+    {
+      "id": "star_platinum",
+      "name": "白金之星",
+      "task": {
+        "type": "chip_gain_count_conditional",
+        "description": "Track total number of times any player gains chips. Complete when count reaches 32 AND 'The World' task is not completed by anyone.",
+        "display_description": "任意玩家获得32次筹码，并没有获得"世界"",
+        "target": 32,
+        "tracked_events": ["player_win", "skill_chip_gain", "fate_card_chip_gain"],
+        "scope": "any_player",
+        "conditions": [
+          {
+            "type": "task_not_completed",
+            "task_id": "the_world"
+          }
+        ]
+      },
+      "reward": {
+        "type": "disable_raise",
+        "description": "Before any betting round starts, player can choose to disable raise actions for all players (only fold/call/check allowed). Can only be used once per game round. Implementation: At start of _run_betting_round(), check if player has this reward and hasn't used it this round, offer option to set a flag that removes 'raise' from valid_actions for all players.",
+        "display_description": "在任意一个下注轮次开始前，可以选择让所有玩家不能加注（但可以弃牌），每局限一次",
+        "max_uses_per_round": 1,
+        "activation_point": "before_betting_round",
+        "implementation_location": "game.py:_run_betting_round() - before collecting actions"
+      }
+    },
+    {
+      "id": "made_in_heaven",
+      "name": "天堂制造",
+      "task": {
+        "type": "fold_count",
+        "description": "Track total number of times any player folds. Complete when count reaches 20.",
+        "display_description": "任意玩家弃牌达到20次",
+        "target": 20,
+        "tracked_events": ["player_fold"],
+        "scope": "any_player"
+      },
+      "reward": {
+        "type": "replace_hole_cards",
+        "description": "Before showdown, player can choose to replace 1-2 hole cards with cards from top of deck. Implementation: At BEFORE_SHOWDOWN trigger point, offer option to select 1 or 2 hole cards to replace, draw new cards from deck, update player.hand.",
+        "display_description": "在开牌前，可以选择用牌堆顶的牌更换自己的1-2张底牌",
+        "max_uses_per_round": 1,
+        "activation_point": "before_showdown",
+        "implementation_location": "game.py:_showdown() - before evaluating hands",
+        "effect_params": {
+          "min_cards": 1,
+          "max_cards": 2
+        }
+      }
+    }
+  ]
+}
