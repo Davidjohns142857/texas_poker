@@ -1,0 +1,37 @@
+{
+  "stands": [
+    {
+      "name": "白金之星",
+      "task": {
+        "type": "consecutive_wins",
+        "description": "连续赢得30次回合",
+        "target": 30
+      },
+      "reward": {
+        "description": "连续赢得一局胜注筹码后，可以选择再赢一局（胜注筹码），每局增加一次"
+      }
+    },
+    {
+      "name": "白金之星",
+      "task": {
+        "type": "consecutive_wins_no_fold",
+        "description": "连续赢得32次回合，且没有「弃牌」",
+        "target": 32
+      },
+      "reward": {
+        "description": "连续赢得一局胜注筹码开始前，可以选择：不能加注、不能弃牌，每局增加一次"
+      }
+    },
+    {
+      "name": "暗黑意志",
+      "task": {
+        "type": "chip_threshold",
+        "description": "拥有的筹码达到20倍",
+        "target": 20
+      },
+      "reward": {
+        "description": "在开牌前，可以选择：筹码堆数给其他任一张1-2张底牌"
+      }
+    }
+  ]
+}
