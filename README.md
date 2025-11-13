@@ -1,81 +1,92 @@
 # 德州扑克游戏 - JoJo主题
 
-本项目是一个改版的德州扑克游戏。背景采用《jojo的奇妙冒险》中的相关素材和设定，在保留基本的德州扑克玩法的基础上加入一些相关改动如下：
+[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 
-1.角色技能。玩家在进行游戏前可以选择一个角色，它将会带给玩家以新的角色技能，在牌局的进行过程中可以使用技能帮自己获取胜利。
+本项目是一个融合《JoJo的奇妙冒险》主题的德州扑克游戏。在保留基本德州扑克玩法的基础上，加入了以下JoJo特色功能：
 
-2.命运牌。不同角色在游戏中有对应的固定命运牌。当命运牌被翻出时，如果对应的角色还在局中（即没有弃牌），则会有相应的效果发生。
+## ✨ 特色功能
 
-3.任务以及替身。游戏开始时随机抽取出三张暗置的替身，他们都对应一个任务和任务完成后的奖励能力。游戏过程中，任何人的行为都会积累任务进度，当任务被完成后，该替身将会跟随使任务被完成的玩家，该玩家可以具有对应的任务奖励能力。
+1. **角色技能** - 玩家可以选择JoJo角色，每个角色拥有独特的技能，在游戏过程中自动触发
+2. **命运牌** - 每个角色有对应的命运牌，当命运牌被翻出时会触发特殊效果
+3. **替身任务** - 游戏开始时随机生成3个隐藏任务，完成任务可解锁替身能力
 
-## 文件说明
+## 🚀 快速开始
 
-### 基础文件
-- `character.txt`: 包含角色以及对应的角色技能、角色命运牌、命运牌产生的效果
-- `STAND.txt`: 包含了替身对应的任务以及任务奖励
+### 运行游戏
 
-### 核心游戏模块
-- `pokergame/`: 存储德州扑克游戏的底层代码，使得游戏具备基本的德州扑克功能
-  - `player.py`: 实现玩家类，处理玩家操作和状态
-  - `table.py`: 实现牌桌类，管理游戏环境和流程
-  - `game.py`: 实现游戏主逻辑，整合各组件
-  - `evaluator.py`: 实现牌力评估，判断牌型大小
-  - `card.py`, `deck.py`, `hand.py`: 实现纸牌相关基础类
-
-### 数据管理模块
-- `data/`: 包含游戏配置数据和数据加载模块
-  - `models.py`: 定义角色和替身的数据模型
-  - `loader.py`: 提供加载游戏数据的功能
-
-### JoJo特色功能
-- `jojo_features/`: 包含JoJo主题特色功能的实现
-  - `character.py`: 实现JoJo角色及其功能
-  - `skill.py`: 实现角色技能系统
-  - `stand.py`: 实现替身及任务系统
-  - `destiny.py`: 实现命运牌系统
-  - `task.py`: 实现任务管理系统
-  - `game_state.py`: 管理游戏状态，支持技能和任务系统
-
-### AI玩家模块
-- `robot/`: 实现游戏机器人功能
-  - `robot_player.py`: 实现AI玩家，可自动做出决策
-  - `README.md`: 机器人玩家使用说明
-  
-机器人玩家能够根据手牌强度、底池赔率和游戏阶段做出合理决策，支持基础和高级两种策略模式，可以模拟不同风格的玩家行为。
-
-### 用户界面
-- `ui/`: 提供用户界面功能
-  - `console_ui.py`: 实现基于控制台的用户界面
-
-### 工具和辅助脚本
-- `run_game.py`: 自动测试脚本，能够自动提供用户输入并检测游戏问题
-  - 自动修复常见问题（如缺少__init__.py文件）
-  - 提供自动化测试环境
-  - 验证游戏能够完整运行
-
-### 测试文件
-- `test_jojo_fix.py`: 测试JoJo特性数据加载功能
-- `test_robot.py`: 测试机器人玩家功能
-- `test_integrated_game.py`: 集成测试，验证多个组件协同工作
-- `test_game.py`: 测试游戏核心逻辑
-
-## 如何运行游戏
-
-1. 确保安装了Python 3.8或更高版本
-2. 从项目根目录运行主程序：
-   ```
-   python main.py
-   ```
-3. 按照屏幕提示进行游戏操作
-
-## 自动测试运行
-
-如果想要测试游戏是否能正常运行，可以使用自动测试脚本：
+```bash
+python main.py
 ```
-python run_game.py
+
+### 运行测试
+
+```bash
+# 运行所有测试
+python -m pytest tests/
+
+# 运行特定测试
+python -m pytest tests/test_pokergame_basics.py
+python -m pytest tests/test_evaluator.py
+python -m pytest tests/test_complete_game.py
 ```
-这个脚本会自动提供输入，并检测游戏运行中的错误。
 
-## 开发者信息
+## 📁 项目结构
 
-查看`deck.md`文件获取详细的开发历程和工作日志。
+```
+texas_poker/
+├── pokergame/          # 核心扑克引擎
+│   ├── game.py         # 游戏主逻辑
+│   ├── player.py       # 玩家类
+│   ├── table.py        # 牌桌管理
+│   ├── evaluator.py    # 牌力评估
+│   └── ...
+├── jojo_features/      # JoJo特色功能
+│   ├── character.py    # 角色系统
+│   ├── skill.py        # 技能系统
+│   ├── destiny.py      # 命运牌系统
+│   ├── stand.py        # 替身系统
+│   └── task.py         # 任务系统
+├── robot/              # AI玩家
+│   └── robot_player.py # 机器人玩家实现
+├── ui/                 # 用户界面
+│   └── console_ui.py   # 控制台界面
+├── data/               # 数据管理
+│   ├── character.txt   # 角色数据
+│   ├── STAND.txt       # 替身数据
+│   └── loader.py       # 数据加载器
+├── tests/              # 测试文件
+│   ├── test_pokergame_basics.py
+│   ├── test_evaluator.py
+│   ├── test_jojo_features.py
+│   ├── test_complete_game.py
+│   └── ...
+├── main.py             # 游戏入口
+└── run_game.py         # 自动测试脚本
+```
+
+## 🎮 游戏指南
+
+详细的游戏玩法和规则说明，请查看 [HOW_TO_PLAY.md](HOW_TO_PLAY.md)
+
+## 👨‍💻 开发者文档
+
+- **[CLAUDE.md](CLAUDE.md)** - Claude Code开发指南
+- **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** - 项目设计和架构文档
+- **[CHANGELOG.md](CHANGELOG.md)** - 开发历程和更新日志
+
+## 📋 系统要求
+
+- Python 3.8 或更高版本
+- 支持中文显示的终端
+
+## 🤝 贡献
+
+欢迎提交问题报告和改进建议！
+
+## 📝 许可证
+
+本项目仅用于学习和娱乐目的。
+
+---
+
+**Enjoy the game!** 🃏✨

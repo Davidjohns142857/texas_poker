@@ -3,7 +3,8 @@
 """
 import os
 import sys
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+# 设置路径，确保可以导入项目根目录的模块
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pokergame.game import Game
 from pokergame.deck import Card, Suit, Rank

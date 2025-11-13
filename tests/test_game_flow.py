@@ -6,8 +6,8 @@ import sys
 import random
 from typing import List, Dict
 
-# 设置路径
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+# 设置路径，确保可以导入项目根目录的模块
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 导入游戏相关模块
 from pokergame.game import Game
