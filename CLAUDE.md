@@ -64,9 +64,22 @@ Theme-specific mechanics layered on top of base poker:
 **Key Integration Point**: `pokergame/game.py` imports and uses JoJo features throughout game flow, calling `_trigger_skills()` and `_check_destiny_card()` at appropriate points.
 
 ### Robot AI (`robot/`)
-- **`robot_player.py`**: AI player with two strategy modes:
-  - `basic`: Hand strength + pot odds based decisions
-  - `advanced`: Position-aware, stage-adaptive strategy with aggression tuning
+- **`robot_player.py`**: AI player with comprehensive poker strategy implementation:
+  - `basic`: Basic hand strength + pot odds based decisions
+  - `chen_formula`: Chen's formula for preflop hand evaluation + postflop pot odds strategy
+  - `monte_carlo`: Monte Carlo simulation for accurate win rate calculation
+  - `advanced`: Comprehensive strategy combining position, stage, and opponent modeling
+
+**Features**:
+- **Chen's Formula**: Preflop hand strength evaluation (0-20 score)
+- **Monte Carlo Simulation**: Accurate win rate estimation through random sampling
+- **Pot Odds & Implied Odds**: Mathematical decision making
+- **Draw Potential**: Evaluation of flush/straight draws using "outs" counting
+- **Bluffing**: Semi-bluff and pure bluff based on aggression parameter
+- **Position Strategy**: Adjusts play based on table position (early/middle/late/button)
+- **Aggression Control**: 0.0-1.0 parameter controls bluff frequency and betting size
+
+**See `docs/MODULE_API_REFERENCE.md` for detailed API documentation.**
 
 ### Data Management (`data/`)
 - **`models.py`**: Data classes (CharacterData, StandData) - Legacy support

@@ -16,7 +16,7 @@ from robot.robot_player import RobotPlayer
 
 # 导入数据加载和特色功能组件
 from jojo_features import Character, Stand, create_skill
-from jojo_features import load_characters_from_file, load_stands_from_file
+from data.json_loader import load_all_game_data
 
 # 导入UI组件
 from ui.console_ui import (
@@ -33,39 +33,37 @@ from ui.console_ui import (
 def load_game_data() -> Dict[str, List[Any]]:
     """
     加载游戏数据文件
-    
+
     返回:
         包含角色和替身数据的字典
     """
-    characters = []
-    stands = []
-    
     try:
-        # 优先尝试加载 .txt 格式文件
-        characters = load_characters_from_file("data/character.txt")
-        if not characters:
-            characters = load_characters_from_file("character.txt")
-        if not characters:
-            characters = load_characters_from_file("character.csv")
-        
-        # 加载替身数据
-        stands = load_stands_from_file("data/STAND.txt")
-        if not stands:
-            stands = load_stands_from_file("STAND.txt")
-        if not stands:
-            stands = load_stands_from_file("STAND.csv")
-            
+        # 使用JSON加载器加载数据
+        data = load_all_game_data(
+            characters_path="data/characters.json",
+            stands_path="data/stands.json"
+        )
+
+        characters = data.get('characters', [])
+        stands = data.get('stands', [])
+
         if not characters:
             print("警告: 未能加载角色数据")
         if not stands:
             print("警告: 未能加载替身数据")
+
+        return {
+            "characters": characters,
+            "stands": stands
+        }
     except Exception as e:
         print(f"加载游戏数据时出错: {e}")
-    
-    return {
-        "characters": characters,
-        "stands": stands
-    }
+        import traceback
+        traceback.print_exc()
+        return {
+            "characters": [],
+            "stands": []
+        }
 
 
 def create_players(human_count: int, robot_count: int, initial_chips: int) -> List[str]:
