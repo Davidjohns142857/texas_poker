@@ -72,18 +72,31 @@ def create_character_from_json(char_data: Dict[str, Any]) -> 'Character':
 
     # 解析命运牌
     fate_card_data = char_data['fate_card']
-    suit = getattr(Suit, fate_card_data['suit'])
-    rank = getattr(Rank, fate_card_data['rank'])
-    fate_card = Card(suit, rank)
+    fate_card = None
+
+    # 处理多选命运牌（如 "SPADES|HEARTS"）
+    if '|' in fate_card_data['suit'] or '|' in fate_card_data.get('rank', ''):
+        # 多选情况，暂不创建Card对象，保留字符串表示
+        # Character类会在内部尝试解析，这里不强制转换
+        pass
+    else:
+        # 单一命运牌，创建Card对象
+        suit = getattr(Suit, fate_card_data['suit'])
+        rank = getattr(Rank, fate_card_data['rank'])
+        fate_card = Card(suit, rank)
 
     # 创建角色对象
     character = Character(
         name=char_data['name'],
         skill_name=char_data['skill']['name'],
         skill_description=char_data['skill']['display_description'],
-        destiny_card=fate_card,
-        destiny_card_effect=char_data['fate_effect']['type']
+        destiny_card_repr=char_data['fate_card']['display'],
+        destiny_card_effect=char_data['fate_effect']['display_description']
     )
+
+    # 设置命运牌Card对象（如果成功解析的话）
+    if fate_card is not None:
+        character.destiny_card = fate_card
 
     # 添加额外的元数据（用于技能实现）
     character.id = char_data['id']

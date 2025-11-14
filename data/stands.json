@@ -28,7 +28,7 @@
       "task": {
         "type": "chip_gain_count_conditional",
         "description": "Track total number of times any player gains chips. Complete when count reaches 32 AND 'The World' task is not completed by anyone.",
-        "display_description": "任意玩家获得32次筹码，并没有获得"世界"",
+        "display_description": "任意玩家获得32次筹码，并没有获得【世界】",
         "target": 32,
         "tracked_events": ["player_win", "skill_chip_gain", "fate_card_chip_gain"],
         "scope": "any_player",

@@ -328,20 +328,38 @@ class Game:
     def _run_betting_round(self) -> List[Player]:
         """
         进行一轮下注。
-        
+
         返回:
             下注后仍然活跃的玩家列表
         """
         # 获取玩家行动顺序
         players_to_act = self.table.get_player_order()
-        
+
         # 如果只有一个活跃玩家，直接返回
         if len(players_to_act) <= 1:
             return players_to_act
-        
+
+        # ========== Star Platinum (白金之星) 奖励：禁止加注 ==========
+        # 检查是否有玩家拥有"白金之星"替身并可以使用奖励
+        disable_raise = False
+        for player in self.table.players:
+            if player.stand and player.stand.stand_id == 'star_platinum':
+                if player.stand.can_use_reward(player):
+                    # 询问玩家是否使用奖励
+                    print(f"\n【替身能力】{player.name} 拥有替身【白金之星】")
+                    print("奖励：在任意一个下注轮次开始前，可以选择让所有玩家不能加注（但可以弃牌），每局限一次")
+                    choice = input("是否使用此奖励？(y/n): ").strip().lower()
+
+                    if choice == 'y':
+                        # 标记奖励已使用
+                        player.stand.use_reward(player)
+                        disable_raise = True
+                        print(f"\n【欧拉欧拉】{player.name} 使用了【白金之星】的能力，本轮禁止所有加注！")
+                        break  # 只允许一个玩家使用
+
         # 标记已经行动过的玩家
         acted_players = set()
-        
+
         # 下注轮循环
         betting_continues = True
         while betting_continues:
@@ -390,10 +408,17 @@ class Game:
                     # 更新任务进度
                     self.task_manager.update_all_tasks("player_call", {"player": player.name, "amount": call_amount}, self.table.players)
                 elif action == "raise":
-                    raise_amount = player.raise_bet(self.table.current_bet, amount)
-                    self.table.current_bet = player.current_bet
-                    # 更新任务进度
-                    self.task_manager.update_all_tasks("player_raise", {"player": player.name, "amount": raise_amount}, self.table.players)
+                    # 检查是否被禁止加注（白金之星能力）
+                    if disable_raise:
+                        print(f"{player.name} 无法加注，【白金之星】已禁止本轮加注！自动跟注。")
+                        # 强制改为跟注
+                        call_amount = player.call(self.table.current_bet)
+                        self.task_manager.update_all_tasks("player_call", {"player": player.name, "amount": call_amount}, self.table.players)
+                    else:
+                        raise_amount = player.raise_bet(self.table.current_bet, amount)
+                        self.table.current_bet = player.current_bet
+                        # 更新任务进度
+                        self.task_manager.update_all_tasks("player_raise", {"player": player.name, "amount": raise_amount}, self.table.players)
                 elif action == "all-in":
                     all_in_amount = player._place_bet(player.chips)
                     self.table.current_bet = max(self.table.current_bet, player.current_bet)
@@ -419,7 +444,26 @@ class Game:
         
         # 收集下注到底池
         self.table.collect_bets()
-        
+
+        # ========== The World (世界) 奖励：额外下注轮次 ==========
+        # 检查是否有玩家拥有"世界"替身并可以使用奖励
+        for player in self.table.players:
+            if player.stand and player.stand.stand_id == 'the_world':
+                if player.stand.can_use_reward(player):
+                    # 询问玩家是否使用奖励
+                    print(f"\n【替身能力】{player.name} 拥有替身【世界】")
+                    print("奖励：在任意一个下注轮次结束后，可以选择进行一个额外的下注轮次，每局限一次")
+                    choice = input("是否使用此奖励？(y/n): ").strip().lower()
+
+                    if choice == 'y':
+                        # 标记奖励已使用
+                        player.stand.use_reward(player)
+                        print(f"\n【时间停止】{player.name} 使用了【世界】的能力，触发额外的下注轮次！")
+
+                        # 递归调用，再进行一轮下注
+                        self._run_betting_round()
+                        break  # 只允许一个玩家使用
+
         # 返回下注后仍活跃的玩家
         return [p for p in players_to_act if p.is_active]
     
@@ -508,18 +552,75 @@ class Game:
         进行摊牌和比牌，确定赢家。
         """
         print("\n摊牌环节:")
-        
+
         # 获取所有活跃玩家
         active_players = [p for p in self.table.players if p.is_active]
         if not active_players:
             print("没有活跃玩家，游戏结束")
             return
-        
+
+        # ========== Made in Heaven (天堂制造) 奖励：更换底牌 ==========
+        # 检查是否有玩家拥有"天堂制造"替身并可以使用奖励
+        for player in active_players:
+            if player.stand and player.stand.stand_id == 'made_in_heaven':
+                if player.stand.can_use_reward(player):
+                    # 询问玩家是否使用奖励
+                    print(f"\n【替身能力】{player.name} 拥有替身【天堂制造】")
+                    print("奖励：在开牌前，可以选择用牌堆顶的牌更换自己的1-2张底牌")
+                    print(f"您的底牌：{' '.join(str(card) for card in player.hand.cards)}")
+                    choice = input("是否使用此奖励？(y/n): ").strip().lower()
+
+                    if choice == 'y':
+                        # 标记奖励已使用
+                        player.stand.use_reward(player)
+                        print(f"\n【时间加速】{player.name} 使用了【天堂制造】的能力！")
+
+                        # 询问要更换几张牌
+                        while True:
+                            try:
+                                num_to_replace = int(input("请输入要更换的牌数 (1-2): "))
+                                if num_to_replace in [1, 2]:
+                                    break
+                                else:
+                                    print("请输入 1 或 2")
+                            except ValueError:
+                                print("请输入有效的数字")
+
+                        # 选择要更换的牌
+                        cards_to_replace = []
+                        for i in range(num_to_replace):
+                            while True:
+                                print(f"您的底牌：{' '.join(f'{j+1}.{str(card)}' for j, card in enumerate(player.hand.cards))}")
+                                try:
+                                    idx = int(input(f"请选择第 {i+1} 张要更换的牌 (1-{len(player.hand.cards)}): ")) - 1
+                                    if 0 <= idx < len(player.hand.cards):
+                                        selected_card = player.hand.cards[idx]
+                                        if selected_card not in cards_to_replace:
+                                            cards_to_replace.append(selected_card)
+                                            break
+                                        else:
+                                            print("该牌已被选择，请选择其他牌")
+                                    else:
+                                        print(f"请输入 1 到 {len(player.hand.cards)} 之间的数字")
+                                except ValueError:
+                                    print("请输入有效的数字")
+
+                        # 从牌堆顶抽取新牌
+                        new_cards = [self.deck.deal_card() for _ in range(num_to_replace)]
+
+                        # 更换底牌
+                        for old_card, new_card in zip(cards_to_replace, new_cards):
+                            player.hand.cards.remove(old_card)
+                            player.hand.cards.append(new_card)
+
+                        print(f"已更换 {num_to_replace} 张底牌")
+                        print(f"新底牌：{' '.join(str(card) for card in player.hand.cards)}")
+
         # 检查摊牌时的底牌是否触发命运牌
         for player in active_players:
             for card in player.hand.cards:
                 self._check_destiny_card(card)
-        
+
         # 计算每位玩家的最佳牌型
         evaluator = SimpleEvaluator()
         for player in active_players:
