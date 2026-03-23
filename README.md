@@ -51,8 +51,8 @@ texas_poker/
 ├── ui/                 # 用户界面
 │   └── console_ui.py   # 控制台界面
 ├── data/               # 数据管理
-│   ├── character.txt   # 角色数据
-│   ├── STAND.txt       # 替身数据
+│   ├── characters.json # 角色数据（JSON）
+│   ├── stands.json     # 替身数据（JSON）
 │   └── loader.py       # 数据加载器
 ├── tests/              # 测试文件
 │   ├── test_pokergame_basics.py

@@ -139,6 +139,316 @@
           "duration": "until_win"
         }
       }
+    },
+    {
+      "id": "jolyne",
+      "name": "空条徐伦",
+      "skill": {
+        "name": "乔家之女",
+        "description": "Before community cards are revealed, she can pay 15 chips to peek at the next community card; if her father Jotaro is present, the cost is reduced by 5 chips. Each round she can use this ability once.",
+        "display_description": "在翻牌前/发公共牌前支付15筹码查看下一张公共牌（若有承太郎，费用减5），每局限1次。",
+        "trigger_points": ["BEFORE_FLOP", "BEFORE_TURN", "BEFORE_RIVER"],
+        "effect_type": "peek_next_community",
+        "effect_params": {
+          "cost": 15,
+          "cost_reduction_if": {
+            "ally_id": "jotaro",
+            "reduction": 5
+          },
+          "max_peeks_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "DIAMONDS",
+        "rank": "QUEEN",
+        "display": "方片Q"
+      },
+      "fate_effect": {
+        "type": "gain_chips",
+        "description": "Player gains 50 chips immediately. Implementation: player.chips += 50",
+        "display_description": "获得50枚筹码",
+        "effect_params": {
+          "chips": 50
+        }
+      }
+    },
+    {
+      "id": "kira",
+      "name": "吉良吉影",
+      "skill": {
+        "name": "留了一手",
+        "description": "Kira's Stand can turn anything he touches into a bomb. Before the flop, he can mark one of his hole cards as a 'bomb'. If this card appears in his final hand at showdown, each opponent loses chips, which Kira gains.",
+        "display_description": "翻牌前将一张底牌标记为炸弹；若该牌用于最终组合，其他玩家各失去20筹码归自己",
+        "trigger_points": ["BEFORE_FLOP"],
+        "effect_type": "bomb_card",
+        "effect_params": {
+          "chips_lost_per_opponent": 20
+        }
+      },
+      "fate_card": {
+        "suit": "HEARTS",
+        "rank": "KING",
+        "display": "红桃K"
+      },
+      "fate_effect": {
+        "type": "end_round",
+        "description": "All players get their bets back and round ends immediately. Implementation: Refund all current_bet to each player, set pot to 0, end round without showdown.",
+        "display_description": "退回所有押注并重启此局（保留底牌和河牌）",
+        "effect_params": {
+          "refund_all": true
+        }
+      }
+    },
+    {
+      "id": "polnareff",
+      "name": "波鲁那雷夫",
+      "skill": {
+        "name": "骑士精神",
+        "description": "Polnareff is boastful but honorable and well-meaning. At the BEFORE_BETTING trigger point, he may reveal one of his hole cards to all players to demonstrate fair play. If he does, he gains 15 chips. If Jotaro or Joseph is also in the round, he gains an additional 5 chips.",
+        "display_description": "在下注前，可选择公开一张底牌，若公开则获得15筹码；若承太郎或乔瑟夫在本局，额外获得5筹码",
+        "trigger_points": ["BEFORE_BETTING"],
+        "effect_type": "reveal_card_chip_gain",
+        "effect_params": {
+          "chips_on_reveal": 15,
+          "bonus_chips_if_allies": {
+            "jotaro": 5,
+            "joseph": 5
+          },
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "CLUBS",
+        "rank": "SIX",
+        "display": "梅花6"
+      },
+      "fate_effect": {
+        "type": "permanent_big_blind",
+        "description": "When this fate card is revealed, the player becomes the big blind until they win a round. Implementation: set player.force_big_blind = True and clear this flag when the player wins.",
+        "display_description": "直到下一次取胜前，永远是大盲注位",
+        "effect_params": {
+          "duration": "until_win"
+        }
+      }
+    },
+    {
+      "id": "josuke",
+      "name": "东方仗助",
+      "skill": {
+        "name": "修复之心",
+        "description": "After showdown, if another player has lost chips, Josuke may pay 20 chips to refund half of that player's loss. If his uncle Jotaro is in the game, the cost is reduced by 10 chips. Each round once.",
+        "display_description": "摊牌后支付20筹码，返还本局任意一名玩家损失的一半（若承太郎在场则支付10筹码），每局一次",
+        "trigger_points": ["AFTER_SHOWDOWN"],
+        "effect_type": "refund_other_player_loss",
+        "effect_params": {
+          "cost": 20,
+          "cost_reduction_if": {
+            "ally_id": "jotaro",
+            "reduction": 10
+          },
+          "refund_ratio": 0.5,
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "HEARTS",
+        "rank": "NINE",
+        "display": "红桃9"
+      },
+      "fate_effect": {
+        "type": "gain_chips",
+        "description": "Player gains 50 chips and may choose one player to gain 20 chips. Implementation: player.chips += 50; if player chooses a target, target.chips += 20.",
+        "display_description": "获得50筹码，并可指定一名玩家获得20筹码",
+        "effect_params": {
+          "chips_to_self": 50,
+          "chips_to_target": 20
+        }
+      }
+    },
+    {
+      "id": "pucci",
+      "name": "恩里克·普奇",
+      "skill": {
+        "name": "记忆窃取者",
+        "description": "Before the first betting round of a hand, Pucci can pay 20 chips to seal one target's skill, steal an additional 10 chips if the target is Jotaro or Jolyne, and gain that target's skill until the target folds. Each hand once.",
+        "display_description": "每局首个下注轮前支付20筹码：封禁目标技能（承太郎/徐伦额外被偷10筹码），并获得其技能直至该目标弃牌；每局一次",
+        "trigger_points": ["BEFORE_BETTING"],
+        "effect_type": "steal_skill",
+        "effect_params": {
+          "cost": 20,
+          "bonus_vs_targets": {
+            "jotaro": 10,
+            "jolyne": 10
+          },
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "SPADES",
+        "rank": "KING",
+        "display": "黑桃K"
+      },
+      "fate_effect": {
+        "type": "end_round",
+        "description": "When this fate card is revealed, immediately deal the remaining community cards and go straight to showdown, skipping any further betting rounds.",
+        "display_description": "立即发出剩余公共牌并直接摊牌",
+        "effect_params": {
+          "reveal_remaining_cards": true
+        }
+      }
+    },
+    {
+      "id": "rohan",
+      "name": "岸边露伴",
+      "skill": {
+        "name": "但是我拒绝",
+        "description": "At the beginning of a betting round, this player may refuse to match the current bet. Once per round, before betting, if their current bet is less than the highest bet, they may use this skill to call for free (paying 0 chips to match the bet). If Josuke (id 'josuke') is seated, using this skill instead costs 10 chips to activate, which are immediately deducted.",
+        "display_description": "每局一次，在下注前若需要跟注，可选择\"拒绝\"并以0筹码跟注；若东方仗助在场，则启用此技能需支付10筹码。",
+        "trigger_points": ["BEFORE_BETTING"],
+        "effect_type": "call_cost_waiver",
+        "effect_params": {
+          "max_uses_per_round": 1,
+          "cost_reduction": 1.0,
+          "penalty_if": {
+            "ally_id": "josuke",
+            "penalty_chips": 10
+          }
+        }
+      },
+      "fate_card": {
+        "suit": "SPADES",
+        "rank": "QUEEN",
+        "display": "黑桃Q"
+      },
+      "fate_effect": {
+        "type": "immediate_fold",
+        "description": "When this fate card is revealed, the player must immediately fold and is removed from the current round, representing his sudden death at the hands of a certain killer.",
+        "display_description": "立即弃牌离场",
+        "effect_params": {}
+      }
+    },
+    {
+      "id": "kakyoin",
+      "name": "花京院典明",
+      "skill": {
+        "name": "迪奥的替身是…",
+        "description": "Before the first betting round of each hand (pre-flop), this player may pay 15 chips to reveal a property of an opponent's hole card to all players. At the BEFORE_BETTING trigger during the pre-flop stage, he chooses an active opponent and one of their hole cards; the suit of that card is revealed to all players. If Jotaro (id 'jotaro') is seated, the cost is reduced by 5 chips. This may only be used once per hand.",
+        "display_description": "首个下注轮前支付15筹码，指定一名玩家并公开其一张底牌的花色；若空条承太郎在场，则费用减少5筹码。本局仅一次。",
+        "trigger_points": ["BEFORE_BETTING"],
+        "effect_type": "reveal_card_property",
+        "effect_params": {
+          "cost": 15,
+          "property": "suit",
+          "target": "other_player",
+          "reveal_to_all": true,
+          "only_preflop": true,
+          "cost_reduction_if": {
+            "ally_id": "jotaro",
+            "reduction": 5
+          },
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "HEARTS",
+        "rank": "QUEEN",
+        "display": "红桃Q"
+      },
+      "fate_effect": {
+        "type": "gain_chips",
+        "description": "When this fate card is revealed, the player immediately receives 50 chips. No other effects.",
+        "display_description": "立即获得50枚筹码",
+        "effect_params": {
+          "chips": 50
+        }
+      }
+    },
+    {
+      "id": "emporio",
+      "name": "安波利欧",
+      "skill": {
+        "name": "存款小屋",
+        "description": "Before the showdown, other active players may temporarily deposit chips with this player. At the BEFORE_SHOWDOWN trigger, each other active player may choose to place up to 20 chips into Emporio's vault. These deposited chips are removed from risk and are returned to their owners at the AFTER_SHOWDOWN trigger. For each player who deposits, Emporio earns 2 chips as a storage fee. There is no fee for the depositing player beyond the temporary removal of their chips. This can occur once per hand.",
+        "display_description": "开牌前，其他玩家可以各自存入最多20枚筹码于安波利欧的小屋，存入的筹码在本局不参与结算，开牌后返还；每存一人安波利欧获得2枚筹码。每局一次。",
+        "trigger_points": ["BEFORE_SHOWDOWN"],
+        "effect_type": "chip_deposit",
+        "effect_params": {
+          "max_deposit": 20,
+          "fee_per_player": 2,
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "DIAMONDS",
+        "rank": "NINE",
+        "display": "方片9"
+      },
+      "fate_effect": {
+        "type": "peek_card",
+        "description": "Upon revealing this fate card, the player may look at one hole card of any other player. This simulates his ability to access hidden information.",
+        "display_description": "选择一名玩家，查看其一张底牌",
+        "effect_params": {
+          "num_cards": 1,
+          "target": "other_player"
+        }
+      }
+    },
+    {
+      "id": "bucciarati",
+      "name": "布加拉提",
+      "skill": {
+        "name": "反叛的觉悟",
+        "description": "This player has the courage to rebel even after folding. Whenever he folds (PLAYER_FOLD trigger), he may immediately place a side bet of up to 50 chips on one active opponent to lose the hand. He selects an opponent and specifies an amount (≤50). At showdown, if the chosen opponent does not win the pot (i.e., finishes worse than first), Bucciarati gains twice the amount wagered; otherwise, he loses the wagered chips. This can only be done once per round.",
+        "display_description": "弃牌后可以押注本局失败者：弃牌时可用不超过50筹码下注一名仍在场的玩家输掉本局；若其最终未获胜，则获得投注额的两倍；否则失去押注筹码。每局一次。",
+        "trigger_points": ["PLAYER_FOLD"],
+        "effect_type": "bet_on_loser",
+        "effect_params": {
+          "max_bet": 50,
+          "payout_multiplier": 2,
+          "max_uses_per_round": 1
+        }
+      },
+      "fate_card": {
+        "suit": "CLUBS",
+        "rank": "TEN",
+        "display": "梅花10"
+      },
+      "fate_effect": {
+        "type": "permanent_big_blind",
+        "description": "When this fate card is revealed, the player becomes the big blind for every future hand until he wins a round, symbolizing his half-dead state. He must continue paying the big blind regardless of seat position until he eventually wins and the effect is lifted.",
+        "display_description": "在胜利前始终坐在大盲位",
+        "effect_params": {
+          "duration": "until_win"
+        }
+      }
+    },
+    {
+      "id": "anasui",
+      "name": "安娜苏",
+      "skill": {
+        "name": "求婚狂",
+        "description": "At the start of each hand, this player determines his allegiance based on the parity of his two hole cards. During the ROUND_START trigger, sum the numeric ranks of his hole cards (Ace=1, Jack=11, Queen=12, King=13). If the sum is odd, he gains access to Jolyne's skill for this hand; if the sum is even, he gains Emporio's skill for this hand. He may then use the borrowed skill once subject to its own usage limits. After the hand ends, the borrowed skill is removed.",
+        "display_description": "每局开始时，根据两张底牌点数之和的奇偶性获得技能：奇数获得徐伦的技能，偶数获得安波利欧的技能，当局有效。",
+        "trigger_points": ["ROUND_START"],
+        "effect_type": "copy_skill_by_card_sum",
+        "effect_params": {
+          "target_if_odd": "jolyne",
+          "target_if_even": "emporio"
+        }
+      },
+      "fate_card": {
+        "suit": "HEARTS",
+        "rank": "SIX",
+        "display": "红桃6"
+      },
+      "fate_effect": {
+        "type": "gain_chips",
+        "description": "When this fate card is revealed, the player gains 60 chips immediately.",
+        "display_description": "立即获得60枚筹码",
+        "effect_params": {
+          "chips": 60
+        }
+      }
     }
   ]
 }

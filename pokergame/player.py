@@ -17,6 +17,7 @@ class Player:
         hand: 玩家的手牌
         is_active: 玩家是否仍在当前牌局中活跃
         current_bet: 当前轮次中已下注的筹码数
+        total_bet: 当前牌局累计下注总额（用于边池结算）
         is_all_in: 玩家是否全押
         position: 玩家在桌子上的位置
         character: 玩家选择的JoJo角色
@@ -40,6 +41,8 @@ class Player:
         self.hand = Hand()
         self.is_active = True
         self.current_bet = 0
+        self.total_bet = 0
+        self.waived_current_bet = 0  # 技能等效果产生的“视为已跟注但不入池”额度
         self.is_all_in = False
         self.position = position
 
@@ -49,6 +52,7 @@ class Player:
         self.stand = None  # 玩家的替身
         self.active_rewards = []  # 玩家的活跃奖励效果
         self.is_permanent_big_blind = False  # 是否永久处于大盲注位
+        self.is_skill_suppressed = False  # 本局是否被封禁技能（如普奇技能）
 
         # 任务追踪变量 - 每个玩家独立追踪，在每次操作后更新
         # 这些变量与筹码数量同步，在每个小操作后实时更新
@@ -86,7 +90,7 @@ class Player:
         """
         self.stand = stand
         if stand:
-            stand.assign_owner(self)
+            stand.assign_to_player(self)
     
     def can_use_skill(self, game_state: 'GameState') -> bool:
         """
@@ -123,6 +127,8 @@ class Player:
         self.hand.clear()
         self.is_active = True
         self.current_bet = 0
+        self.total_bet = 0
+        self.waived_current_bet = 0
         self.is_all_in = False
 
         # 重置技能状态
@@ -131,6 +137,7 @@ class Player:
 
         # 重置替身奖励使用记录（每轮限一次）
         self.reward_uses_this_round = {}
+        self.is_skill_suppressed = False
     
     def add_cards(self, cards: List[Card]):
         """
@@ -175,13 +182,72 @@ class Player:
         返回:
             实际下注金额
         """
+        if amount <= 0:
+            return 0
+
         if amount >= self.chips:
             amount = self.chips
             self.is_all_in = True
         
         self.chips -= amount
         self.current_bet += amount
+        self.total_bet += amount
         return amount
+
+    def gain_chips(self, amount: int, count_as_task_event: bool = True) -> int:
+        """
+        增加玩家筹码。
+
+        参数:
+            amount: 增加数量
+            count_as_task_event: 是否计入任务“获得筹码次数”
+
+        返回:
+            实际增加数量
+        """
+        if amount <= 0:
+            return 0
+
+        self.chips += amount
+        if count_as_task_event:
+            self._increment_task_chip_gain_count()
+        return amount
+
+    def lose_chips(self, amount: int) -> int:
+        """
+        扣除玩家筹码（不会扣成负数）。
+
+        参数:
+            amount: 扣除数量
+
+        返回:
+            实际扣除数量
+        """
+        if amount <= 0:
+            return 0
+
+        loss = min(self.chips, amount)
+        self.chips -= loss
+        return loss
+
+    def refund_bet(self, amount: int) -> int:
+        """
+        从当前下注中退回筹码给玩家（用于特殊技能/效果）。
+
+        参数:
+            amount: 期望退回数量
+
+        返回:
+            实际退回数量
+        """
+        if amount <= 0:
+            return 0
+
+        refund = min(amount, self.current_bet)
+        self.current_bet -= refund
+        self.total_bet = max(0, self.total_bet - refund)
+        self.chips += refund
+        return refund
     
     def fold(self):
         """
@@ -234,9 +300,7 @@ class Player:
         参数:
             amount: 获得的奖金金额
         """
-        self.chips += amount
-        # 更新任务追踪：筹码获得次数 +1
-        self._increment_task_chip_gain_count()
+        self.gain_chips(amount, count_as_task_event=True)
     
     def take_action(self, action: str, amount: int = 0, table_bet: int = 0) -> Tuple[str, int]:
         """

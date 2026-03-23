@@ -12,10 +12,11 @@ from typing import List, Dict, Any
 # 导入游戏核心组件
 from pokergame.game import Game
 from pokergame.human_player import HumanPlayer
+from pokergame.decision_strategy import PlayerMethodBettingStrategy
 from robot.robot_player import RobotPlayer
 
 # 导入数据加载和特色功能组件
-from jojo_features import Character, Stand, create_skill
+from jojo_features import Character
 from data.json_loader import load_all_game_data
 
 # 导入UI组件
@@ -25,8 +26,6 @@ from ui.console_ui import (
     display_player_hand, 
     display_tasks, 
     get_character_selection,
-    display_round_result, 
-    display_message
 )
 
 
@@ -119,7 +118,7 @@ def create_custom_player_factory(human_player_names: List[str]):
     return player_factory
 
 
-def get_player_selection(game: Game, human_player_name: str) -> Dict[str, Character]:
+def get_player_selection(game: Game, human_player_name: str) -> Dict[str, str]:
     """
     获取玩家角色选择
     
@@ -162,49 +161,21 @@ def get_player_selection(game: Game, human_player_name: str) -> Dict[str, Charac
 
 def setup_get_action_hook(game: Game):
     """
-    设置 Game._get_simulated_action 的钩子，使其使用玩家的 get_action 方法
+    配置下注决策策略：优先走玩家对象的 get_action（Human/Robot），否则回退默认策略。
     
     参数:
         game: 游戏实例
     """
-    original_get_simulated_action = game._get_simulated_action
-    
-    def get_action_hook(player):
-        # 如果玩家有自己的 get_action 方法（人类或机器人）
-        if hasattr(player, 'get_action') and callable(player.get_action):
-            required_bet = game.table.current_bet
-            valid_actions = []
-            
-            # 检查玩家可以执行的操作
-            can_check = player.current_bet == game.table.current_bet
-            
-            if can_check:
-                valid_actions.append("check")
-            else:
-                valid_actions.append("call")
-                
-            # 玩家始终可以弃牌
-            valid_actions.append("fold")
-            
-            # 如果玩家有足够筹码，可以加注
-            if player.chips > 0:
-                valid_actions.append("raise")
-                valid_actions.append("all-in")
-            
-            # 显示游戏状态
+
+    def before_decision(_game, player, _context):
+        if hasattr(player, "get_action") and callable(player.get_action):
             display_game_state(game.table, player)
-            
-            # 显示任务进度
             display_tasks(game.task_manager)
-            
-            # 使用玩家自己的 get_action 方法
-            return player.get_action(game.game_state, valid_actions, required_bet)
-        else:
-            # 使用原始方法
-            return original_get_simulated_action(player)
-    
-    # 替换方法
-    game._get_simulated_action = get_action_hook
+
+    game.betting_strategy = PlayerMethodBettingStrategy(
+        fallback=game.betting_strategy,
+        before_decision=before_decision,
+    )
 
 
 def main():
@@ -262,10 +233,6 @@ def main():
         # 玩家选择角色
         character_assignments = get_player_selection(game, human_player_name)
         game.assign_characters(character_assignments)
-        
-        # 初始化任务
-        if stands:
-            game.task_manager.initialize_tasks(stands, 3)
         
         # 设置 get_action 钩子
         setup_get_action_hook(game)

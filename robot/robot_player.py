@@ -447,25 +447,31 @@ class RobotPlayer(Player):
             # 评估我的牌
             my_cards = hand_cards + sim_community
             try:
-                my_rank, _, _ = self.evaluator.evaluate(my_cards)
-            except:
-                my_rank = 10  # 最差
+                my_result = self.evaluator.evaluate(my_cards)
+            except Exception:
+                my_result = None
 
             # 评估所有对手的牌
-            best_opponent_rank = 11  # 比最差还差
+            best_opponent_result = None
             for opp_hand in opponent_hands:
                 opp_cards = opp_hand + sim_community
                 try:
-                    opp_rank, _, _ = self.evaluator.evaluate(opp_cards)
-                    best_opponent_rank = min(best_opponent_rank, opp_rank)
-                except:
+                    opp_result = self.evaluator.evaluate(opp_cards)
+                    if best_opponent_result is None or opp_result > best_opponent_result:
+                        best_opponent_result = opp_result
+                except Exception:
                     pass
 
-            # 比较（越小越强）
-            if my_rank < best_opponent_rank:
-                wins += 1
+            if my_result is None:
+                continue
 
-        return wins / num_simulations
+            # 比较（HandResult 支持大小比较）
+            if best_opponent_result is None or my_result > best_opponent_result:
+                wins += 1
+            elif my_result == best_opponent_result:
+                wins += 0.5
+
+        return wins / max(1, num_simulations)
 
     def _decision_by_win_rate(
         self,
@@ -674,11 +680,23 @@ class RobotPlayer(Player):
             return 0.3
 
         try:
-            rank, _, _ = self.evaluator.evaluate(all_cards)
-            # 归一化 (1=最好, 10=最差)
-            return (10 - rank) / 9.0
-        except:
+            result = self.evaluator.evaluate(all_cards)
+            # 归一化 (1=最弱, 10=最强)
+            return (result.rank.value - 1) / 9.0
+        except Exception:
             return 0.4
+
+    def evaluate_hand_strength(self, game_state) -> float:
+        """
+        对外暴露的手牌强度评估接口（供测试/调试使用）。
+        """
+        if hasattr(game_state, "community_cards"):
+            community_cards = game_state.community_cards
+            stage = game_state.current_stage
+        else:
+            community_cards = game_state.get("community_cards", [])
+            stage = game_state.get("stage", "preflop")
+        return self._evaluate_hand_strength(community_cards, stage)
 
     def _evaluate_draw_potential(self, community_cards: List[Card], stage: str) -> float:
         """

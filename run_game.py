@@ -99,10 +99,10 @@ def fix_common_issues():
         except Exception as e:
             print(f"创建ui/__init__.py时出错: {e}")
     
-    # 3. 检查数据文件是否存在
+    # 3. 检查JSON数据文件是否存在
     data_files = {
-        "data/character.txt": "角色数据",
-        "data/STAND.txt": "替身数据"
+        "data/characters.json": "角色数据(JSON)",
+        "data/stands.json": "替身数据(JSON)"
     }
     
     for file_path, description in data_files.items():

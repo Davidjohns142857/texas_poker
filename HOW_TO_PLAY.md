@@ -141,7 +141,7 @@ python main.py
 
 如果游戏出现问题：
 
-1. 检查是否有 `data/character.txt` 和 `data/STAND.txt` 文件
+1. 检查是否有 `data/characters.json` 和 `data/stands.json` 文件
 2. 查看错误信息
 3. 运行测试检查游戏逻辑：
    ```bash

@@ -1,25 +1,26 @@
 """
-任务管理系统（Task Management System）
+任务管理系统（JSON 路线）
 
-新的设计原则：
-1. 任务进度存储在每个玩家的 Player 对象中
-2. TaskManager 只负责检查所有玩家的进度并确定完成者
-3. 当有人完成任务时，锁定所有其他玩家的该任务进度
+设计要点：
+1. 任务定义来自 stands.json（Stand.task）
+2. 任务进度由 Player 对象上的计数器提供
+3. TaskManager 负责挑选活跃任务、判定完成、分配替身奖励
 """
-from typing import List, Dict, Optional, Any
 from dataclasses import dataclass
+from typing import List, Dict, Optional, Any
+import random
 
 
 @dataclass
 class TaskDefinition:
     """任务定义数据类"""
-    task_id: str  # 任务ID，如 'the_world'
-    name: str  # 任务名称，如 '世界'
-    task_type: str  # 任务类型，如 'chip_gain_count'
-    target: int  # 目标值
-    description: str  # 任务描述
-    display_description: str  # 显示描述（中文）
-    conditions: List[Dict[str, Any]] = None  # 额外条件（如白金之星的依赖）
+    task_id: str
+    name: str
+    task_type: str
+    target: int
+    description: str
+    display_description: str
+    conditions: List[Dict[str, Any]] = None
 
     def __post_init__(self):
         if self.conditions is None:
@@ -30,108 +31,136 @@ class TaskManager:
     """
     任务管理器
 
-    职责：
-    1. 维护活跃的任务列表（游戏开始时从所有替身中随机选3个）
-    2. 检查所有玩家的任务进度，确定是否有人完成
-    3. 当任务完成时，锁定所有其他玩家的该任务
+    关键字段:
+    - active_tasks: 本局启用的任务定义
+    - task_to_stand: task_id -> Stand，用于任务完成后发奖励
+    - completed_tasks: task_id -> winner_name
     """
 
-    def __init__(self, active_tasks: List[TaskDefinition]):
+    def __init__(self, stands: Optional[List[Any]] = None):
+        self.active_tasks: List[TaskDefinition] = []
+        self.task_to_stand: Dict[str, 'Stand'] = {}
+        self.completed_tasks: Dict[str, str] = {}
+        self._active_stands: List['Stand'] = []
+
+        if stands:
+            first = stands[0]
+            # 兼容：直接传 TaskDefinition 列表
+            if isinstance(first, TaskDefinition):
+                self.active_tasks = list(stands)
+            else:
+                self.initialize_tasks(stands, 3)
+
+    @property
+    def active_stands(self) -> List['Stand']:
         """
-        初始化任务管理器
-
-        参数:
-            active_tasks: 本局游戏的活跃任务列表（3个）
+        兼容旧 UI 字段名。
         """
-        self.active_tasks = active_tasks  # 本局的活跃任务
-        self.completed_tasks = {}  # {task_id: player_name} 记录完成情况
+        return self._active_stands
 
-    def check_task_completion(self, players: List['Player']) -> Optional[Dict[str, Any]]:
+    def initialize_tasks(self, stands: List['Stand'], num_tasks: int = 3):
         """
-        检查所有玩家的任务进度，确定是否有人完成了任务
-
-        参数:
-            players: 所有玩家列表
-
-        返回:
-            如果有人完成任务，返回 {
-                'task': TaskDefinition,
-                'player': Player,
-                'progress': int
-            }
-            否则返回 None
+        从替身列表中随机启用任务。
         """
-        for task in self.active_tasks:
-            # 跳过已完成的任务
-            if task.task_id in self.completed_tasks:
-                continue
+        self.completed_tasks = {}
+        self.task_to_stand = {}
+        self.active_tasks = []
+        self._active_stands = []
 
-            # 检查每个玩家的进度
-            for player in players:
-                progress = player.get_task_progress(task.task_id)
+        if not stands:
+            return
 
-                # 检查是否达到目标
-                if progress >= task.target:
-                    # 检查额外条件（如白金之星的"世界未完成"条件）
-                    if self._check_conditions(task, player):
-                        return {
-                            'task': task,
-                            'player': player,
-                            'progress': progress
-                        }
+        num = min(num_tasks, len(stands))
+        selected_stands = random.sample(stands, num)
 
-        return None
+        for stand in selected_stands:
+            self._active_stands.append(stand)
+            self.task_to_stand[stand.task.task_id] = stand
+            self.active_tasks.append(stand.task)
 
     def _check_conditions(self, task: TaskDefinition, player: 'Player') -> bool:
-        """
-        检查任务的额外条件
-
-        参数:
-            task: 任务定义
-            player: 玩家
-
-        返回:
-            条件是否满足
-        """
         if not task.conditions:
             return True
 
         for condition in task.conditions:
-            if condition['type'] == 'task_not_completed':
-                # 检查指定任务是否未完成
-                other_task_id = condition['task_id']
+            if condition.get('type') == 'task_not_completed':
+                other_task_id = condition.get('task_id')
                 if other_task_id in self.completed_tasks:
-                    return False  # 其他任务已完成，条件不满足
+                    return False
 
         return True
 
+    def check_task_completion(self, players: Any) -> Optional[Dict[str, Any]]:
+        """
+        检查是否有玩家完成任务。
+
+        参数兼容：
+        - List[Player]
+        - 单个 Player（旧调用）
+        """
+        if players is None:
+            return None
+
+        if not isinstance(players, list):
+            players = [players]
+
+        for task in self.active_tasks:
+            if task.task_id in self.completed_tasks:
+                continue
+
+            for player in players:
+                progress = player.get_task_progress(task.task_id)
+                if progress >= task.target and self._check_conditions(task, player):
+                    return {
+                        'task': task,
+                        'player': player,
+                        'progress': progress
+                    }
+        return None
+
     def complete_task(self, task_id: str, player: 'Player', all_players: List['Player']):
         """
-        标记任务为完成状态，并锁定所有其他玩家的该任务
-
-        参数:
-            task_id: 任务ID
-            player: 完成任务的玩家
-            all_players: 所有玩家列表
+        完成任务并发放对应替身。
         """
-        # 记录完成情况
         self.completed_tasks[task_id] = player.name
 
-        # 锁定所有其他玩家的该任务
         for p in all_players:
             if p != player:
                 p.lock_task(task_id)
 
-    def get_active_tasks_info(self) -> List[Dict[str, Any]]:
-        """
-        获取活跃任务的信息（用于UI显示）
+        stand = self.task_to_stand.get(task_id)
+        if stand:
+            stand.assign_to_player(player)
 
-        返回:
-            任务信息列表
+    def try_complete_tasks(self, players: List['Player']) -> List[Dict[str, Any]]:
         """
+        连续检查并完成任务（直到本次无新增完成）。
+        """
+        completions: List[Dict[str, Any]] = []
+        while True:
+            result = self.check_task_completion(players)
+            if result is None:
+                break
+
+            task = result['task']
+            winner = result['player']
+            self.complete_task(task.task_id, winner, players)
+            completions.append(result)
+
+        return completions
+
+    def update_all_tasks(self, event_type: str, event_data: Dict[str, Any], players: List['Player']):
+        """
+        兼容旧接口：当前实现中事件增量由 Player 自身追踪，
+        这里仅在事件后尝试判定任务完成。
+        """
+        return self.try_complete_tasks(players)
+
+    def get_active_tasks_info(self) -> List[Dict[str, Any]]:
         tasks_info = []
         for task in self.active_tasks:
-            completed_by = self.completed_tasks.get(task.task_id, None)
+            completed_by = self.completed_tasks.get(task.task_id)
+            stand = self.task_to_stand.get(task.task_id)
             tasks_info.append({
                 'id': task.task_id,
                 'name': task.name,
@@ -139,33 +168,33 @@ class TaskManager:
                 'target': task.target,
                 'type': task.task_type,
                 'completed': completed_by is not None,
-                'completed_by': completed_by
+                'completed_by': completed_by,
+                'stand_name': stand.name if stand else task.name,
+                'reward_description': stand.reward.display_description if stand else ""
             })
         return tasks_info
 
+    def get_active_stands_info(self) -> List[Dict[str, Any]]:
+        """
+        兼容旧接口：返回替身维度信息。
+        """
+        infos = []
+        for stand in self._active_stands:
+            task_id = stand.task.task_id
+            owner_name = self.completed_tasks.get(task_id)
+            infos.append({
+                'id': stand.stand_id,
+                'name': stand.name,
+                'task': stand.task.display_description,
+                'reward': stand.reward.display_description,
+                'completed': owner_name is not None,
+                'owner': owner_name,
+                'progress': 0,
+            })
+        return infos
+
     def get_player_task_progress(self, player: 'Player') -> Dict[str, int]:
-        """
-        获取玩家在所有活跃任务上的进度
-
-        参数:
-            player: 玩家
-
-        返回:
-            {task_id: progress} 字典
-        """
-        progress = {}
-        for task in self.active_tasks:
-            progress[task.task_id] = player.get_task_progress(task.task_id)
-        return progress
+        return {task.task_id: player.get_task_progress(task.task_id) for task in self.active_tasks}
 
     def is_task_completed(self, task_id: str) -> bool:
-        """
-        检查指定任务是否已完成
-
-        参数:
-            task_id: 任务ID
-
-        返回:
-            是否已完成
-        """
         return task_id in self.completed_tasks

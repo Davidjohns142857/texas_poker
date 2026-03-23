@@ -6,7 +6,6 @@ JSON数据加载器
 import json
 import os
 from typing import List, Dict, Any
-from pathlib import Path
 
 
 def load_json_file(filepath: str) -> Dict[str, Any]:
@@ -91,7 +90,7 @@ def create_character_from_json(char_data: Dict[str, Any]) -> 'Character':
         skill_name=char_data['skill']['name'],
         skill_description=char_data['skill']['display_description'],
         destiny_card_repr=char_data['fate_card']['display'],
-        destiny_card_effect=char_data['fate_effect']['display_description']
+        destiny_card_effect=char_data['fate_effect']['type']
     )
 
     # 设置命运牌Card对象（如果成功解析的话）
@@ -107,7 +106,9 @@ def create_character_from_json(char_data: Dict[str, Any]) -> 'Character':
 
     character.fate_effect_tech_description = char_data['fate_effect']['description']
     character.fate_effect_params = char_data['fate_effect'].get('effect_params', {})
+    character.fate_effect_type = char_data['fate_effect']['type']
     character.fate_card_display = char_data['fate_card']['display']
+    character.destiny_card_effect_display = char_data['fate_effect']['display_description']
 
     return character
 

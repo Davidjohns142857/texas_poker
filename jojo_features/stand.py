@@ -51,6 +51,12 @@ class Stand:
         if self.reward.reward_type not in player.active_rewards:
             player.active_rewards.append(self.reward.reward_type)
 
+    def assign_owner(self, player: 'Player'):
+        """
+        兼容旧接口：等同于 assign_to_player。
+        """
+        self.assign_to_player(player)
+
     def can_use_reward(self, player: 'Player') -> bool:
         """
         检查玩家是否可以使用此替身的奖励
