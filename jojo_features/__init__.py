@@ -6,7 +6,8 @@ jojo_features 包，提供JoJo主题的扩展功能。
 
 from .character import Character, load_characters_from_file
 from .skill import Skill, TriggerPoint, create_skill
-from .stand import Stand, load_stands_from_file
+from .stand import Stand, StandReward, load_stands_from_json
+from .task import TaskDefinition, TaskManager
 from .game_state import GameState
 
 __all__ = [
@@ -16,6 +17,9 @@ __all__ = [
     'TriggerPoint',
     'create_skill',
     'Stand',
-    'load_stands_from_file',
+    'StandReward',
+    'load_stands_from_json',
+    'TaskDefinition',
+    'TaskManager',
     'GameState',
 ] 

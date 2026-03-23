@@ -1,8 +1,7 @@
 """
 定义牌桌（Table）类，表示德州扑克游戏中的牌桌环境。
 """
-from typing import List, Dict, Optional, Tuple
-import random
+from typing import List, Dict, Tuple, Optional
 
 from .player import Player
 from .card import Card
@@ -12,325 +11,261 @@ from .deck import Deck
 class Table:
     """
     牌桌类，表示德州扑克游戏中的牌桌环境。
-    
-    属性:
-        players: 玩家列表
-        community_cards: 公共牌（翻牌、转牌、河牌）
-        pot: 主彩池
-        side_pots: 边池列表，当有玩家全押时使用
-        current_bet: 当前轮次的最高下注额
-        dealer_position: 庄家位置
-        small_blind: 小盲注金额
-        big_blind: 大盲注金额
-        deck: 牌组
     """
-    
+
     def __init__(self, small_blind: int = 1, big_blind: int = 2):
-        """
-        初始化一个牌桌。
-        
-        参数:
-            small_blind: 小盲注金额
-            big_blind: 大盲注金额
-        """
         self.players: List[Player] = []
         self.community_cards: List[Card] = []
         self.pot: int = 0
         self.side_pots: List[Dict] = []
         self.current_bet: int = 0
-        self.dealer_position: int = -1  # 第一轮会递增为0
+        self.dealer_position: int = -1
         self.small_blind: int = small_blind
         self.big_blind: int = big_blind
         self.deck: Deck = Deck()
-    
+
     def add_player(self, name: str, chips: int) -> Player:
-        """
-        向牌桌添加一个玩家。
-        
-        参数:
-            name: 玩家姓名
-            chips: 玩家初始筹码
-            
-        返回:
-            添加的玩家对象
-        """
         position = len(self.players)
         player = Player(name, chips, position)
         self.players.append(player)
         return player
-    
+
     def remove_player(self, player: Player):
-        """
-        从牌桌移除一个玩家。
-        
-        参数:
-            player: 要移除的玩家对象
-        """
         if player in self.players:
             self.players.remove(player)
-            # 更新剩余玩家的位置
             for i, p in enumerate(self.players):
                 p.position = i
-    
+
+            if self.players:
+                self.dealer_position %= len(self.players)
+            else:
+                self.dealer_position = -1
+
     def deal_hole_cards(self):
-        """
-        向所有玩家发放底牌（每人两张）。
-        """
         self.deck.shuffle()
-        for _ in range(2):  # 每人两张牌
+        for _ in range(2):
             for player in self.players:
-                if player.is_active:
-                    cards = self.deck.deal(1)  # deal() returns a list
+                if player.is_active and player.chips >= 0:
+                    cards = self.deck.deal(1)
                     if cards:
                         player.add_cards(cards)
-    
+
     def deal_community_cards(self, count: int):
-        """
-        发放指定数量的公共牌。
-
-        参数:
-            count: 要发放的公共牌数量
-        """
-        cards = self.deck.deal(count)  # deal() returns a list of cards
+        cards = self.deck.deal(count)
         self.community_cards.extend(cards)
-    
+
     def deal_flop(self):
-        """
-        发放翻牌（3张公共牌）。
-        """
         self.deal_community_cards(3)
-    
+
     def deal_turn(self):
-        """
-        发放转牌（1张公共牌）。
-        """
         self.deal_community_cards(1)
-    
+
     def deal_river(self):
-        """
-        发放河牌（1张公共牌）。
-        """
         self.deal_community_cards(1)
-    
+
+    def _active_indices(self, require_in_hand: bool = False) -> List[int]:
+        indices = []
+        for idx, p in enumerate(self.players):
+            if p.chips <= 0:
+                continue
+            if require_in_hand and not p.is_active:
+                continue
+            indices.append(idx)
+        return indices
+
+    def _next_active_index(self, start_idx: int, active_indices: List[int]) -> Optional[int]:
+        if not active_indices:
+            return None
+
+        n = len(self.players)
+        idx = start_idx
+        for _ in range(n):
+            idx = (idx + 1) % n
+            if idx in active_indices:
+                return idx
+        return None
+
+    def _prev_active_index(self, start_idx: int, active_indices: List[int]) -> Optional[int]:
+        if not active_indices:
+            return None
+
+        n = len(self.players)
+        idx = start_idx
+        for _ in range(n):
+            idx = (idx - 1 + n) % n
+            if idx in active_indices:
+                return idx
+        return None
+
     def rotate_dealer(self):
-        """
-        轮换庄家位置。
-        """
-        active_players = [p for p in self.players if p.chips > 0]
-        if not active_players:
+        active_indices = self._active_indices(require_in_hand=False)
+        if not active_indices:
+            self.dealer_position = -1
             return
-        
-        self.dealer_position = (self.dealer_position + 1) % len(active_players)
-    
-    def get_player_order(self) -> List[Player]:
-        """
-        确定当前轮次的玩家行动顺序。
-        
-        返回:
-            按照行动顺序排列的玩家列表
-        """
-        active_players = [p for p in self.players if p.is_active and p.chips > 0]
-        if not active_players:
-            return []
-        
-        # 预翻牌阶段，小盲注和大盲注之后的玩家先行动
-        dealer_idx = self.dealer_position
-        
-        # 创建一个从庄家位置开始的有序玩家列表
-        ordered_players = active_players[dealer_idx:] + active_players[:dealer_idx]
-        
-        return ordered_players
-    
+
+        if self.dealer_position not in active_indices:
+            self.dealer_position = active_indices[0]
+            return
+
+        next_idx = self._next_active_index(self.dealer_position, active_indices)
+        if next_idx is not None:
+            self.dealer_position = next_idx
+
     def get_blinds_positions(self) -> Tuple[int, int]:
-        """
-        获取小盲注和大盲注的位置。
-        
-        返回:
-            (小盲注位置, 大盲注位置)
-        """
-        active_players = [p for p in self.players if p.chips > 0]
-        num_players = len(active_players)
-        
+        active_indices = self._active_indices(require_in_hand=False)
+        num_players = len(active_indices)
+
         if num_players < 2:
-            return (-1, -1)
-        
-        if num_players == 2:  # 只有两个玩家时，庄家是小盲注
+            return -1, -1
+
+        # 命运牌效果：永久大盲注
+        forced_bb = [idx for idx in active_indices if self.players[idx].is_permanent_big_blind]
+        if forced_bb:
+            bb_pos = forced_bb[0]
+            if num_players == 2:
+                sb_pos = active_indices[0] if active_indices[1] == bb_pos else active_indices[1]
+            else:
+                sb_pos = self._prev_active_index(bb_pos, active_indices)
+            return sb_pos, bb_pos
+
+        if self.dealer_position not in active_indices:
+            self.dealer_position = active_indices[0]
+
+        if num_players == 2:
             sb_pos = self.dealer_position
-            bb_pos = (self.dealer_position + 1) % num_players
-        else:  # 三个或更多玩家时，庄家后一位是小盲注
-            sb_pos = (self.dealer_position + 1) % num_players
-            bb_pos = (self.dealer_position + 2) % num_players
-        
-        return (sb_pos, bb_pos)
-    
+            bb_pos = self._next_active_index(sb_pos, active_indices)
+        else:
+            sb_pos = self._next_active_index(self.dealer_position, active_indices)
+            bb_pos = self._next_active_index(sb_pos, active_indices) if sb_pos is not None else None
+
+        return sb_pos if sb_pos is not None else -1, bb_pos if bb_pos is not None else -1
+
+    def get_player_order(self, preflop: bool = False) -> List[Player]:
+        acting_indices = self._active_indices(require_in_hand=True)
+        if not acting_indices:
+            return []
+
+        # 排除无法行动的全押玩家
+        acting_indices = [idx for idx in acting_indices if not self.players[idx].is_all_in]
+        if not acting_indices:
+            return []
+
+        if preflop:
+            sb_pos, bb_pos = self.get_blinds_positions()
+            if len(acting_indices) == 2:
+                first_idx = sb_pos if sb_pos in acting_indices else acting_indices[0]
+            else:
+                first_idx = self._next_active_index(bb_pos, acting_indices) if bb_pos != -1 else acting_indices[0]
+        else:
+            first_idx = self._next_active_index(self.dealer_position, acting_indices)
+
+        if first_idx is None:
+            first_idx = acting_indices[0]
+
+        ordered = []
+        idx = first_idx
+        while True:
+            if idx in acting_indices:
+                ordered.append(self.players[idx])
+            idx = (idx + 1) % len(self.players)
+            if idx == first_idx:
+                break
+        return ordered
+
     def post_blinds(self) -> int:
-        """
-        收取小盲注和大盲注。
-
-        注意：盲注会添加到玩家的current_bet中，但不会直接添加到底池。
-        collect_bets()会在第一轮下注后收集这些筹码到底池。
-        这样可以保持筹码守恒：筹码从玩家筹码 -> 玩家当前下注 -> 底池
-
-        返回:
-            收取的盲注总额
-        """
-        active_players = [p for p in self.players if p.chips > 0]
-        if len(active_players) < 2:
+        active_indices = self._active_indices(require_in_hand=False)
+        if len(active_indices) < 2:
             return 0
 
         sb_pos, bb_pos = self.get_blinds_positions()
-
         total_blinds = 0
 
-        # 收取小盲注
-        if 0 <= sb_pos < len(active_players):
-            sb_player = active_players[sb_pos]
+        if 0 <= sb_pos < len(self.players):
+            sb_player = self.players[sb_pos]
             sb_amount = sb_player.post_small_blind(self.small_blind)
             total_blinds += sb_amount
-            self.current_bet = sb_amount
+            self.current_bet = max(self.current_bet, sb_player.current_bet)
 
-        # 收取大盲注
-        if 0 <= bb_pos < len(active_players):
-            bb_player = active_players[bb_pos]
+        if 0 <= bb_pos < len(self.players):
+            bb_player = self.players[bb_pos]
             bb_amount = bb_player.post_big_blind(self.big_blind)
             total_blinds += bb_amount
-            self.current_bet = bb_amount
+            self.current_bet = max(self.current_bet, bb_player.current_bet)
 
-        # 不要在这里添加到底池 - 盲注已经在玩家的current_bet中
-        # collect_bets()会在第一轮下注前收集这些筹码到底池
         return total_blinds
-    
+
     def collect_bets(self) -> int:
-        """
-        收集所有玩家的下注到彩池中。
-        
-        返回:
-            收集的下注总额
-        """
         total_collected = 0
-        
-        # 先计算是否需要边池
-        all_in_players = [p for p in self.players if p.is_all_in]
-        if all_in_players:
-            self._calculate_side_pots()
-        
-        # 收集当前下注
         for player in self.players:
             if player.current_bet > 0:
-                total_collected += player.current_bet
+                waived = min(player.current_bet, max(0, getattr(player, "waived_current_bet", 0)))
+                total_collected += max(0, player.current_bet - waived)
                 player.current_bet = 0
-        
+                player.waived_current_bet = 0
+
         self.pot += total_collected
         self.current_bet = 0
-        
         return total_collected
-    
+
+    def calculate_side_pots(self) -> List[Dict]:
+        """
+        基于整手累计下注(total_bet)计算主池/边池。
+        返回结构：
+        [{
+            'amount': int,
+            'eligible_players': List[Player]
+        }]
+        """
+        contributors = {p: p.total_bet for p in self.players if p.total_bet > 0}
+        if not contributors:
+            self.side_pots = []
+            return []
+
+        levels = sorted(set(contributors.values()))
+        pots: List[Dict] = []
+        prev = 0
+        for level in levels:
+            participants = [p for p, bet in contributors.items() if bet >= level]
+            amount = (level - prev) * len(participants)
+            if amount > 0:
+                eligible = [p for p in participants if p.is_active]
+                if eligible:
+                    pots.append({
+                        "amount": amount,
+                        "eligible_players": eligible
+                    })
+            prev = level
+
+        self.side_pots = pots
+        return pots
+
+    # 兼容旧调用名
     def _calculate_side_pots(self):
-        """
-        计算边池。当有玩家全押时，需要创建边池。
-        """
-        active_players = [p for p in self.players if p.is_active or p.is_all_in]
-        if not active_players:
-            return
-        
-        # 按照当前下注额从小到大排序
-        all_in_players = sorted([p for p in active_players if p.is_all_in], 
-                               key=lambda p: p.current_bet)
-        
-        if not all_in_players:
-            return
-        
-        # 创建边池
-        self.side_pots = []
-        prev_bet = 0
-        
-        for all_in_player in all_in_players:
-            current_pot = {
-                'amount': 0,
-                'eligible_players': [p for p in active_players if p.current_bet >= all_in_player.current_bet]
-            }
-            
-            # 计算这个边池的金额
-            for player in active_players:
-                contribution = min(all_in_player.current_bet, player.current_bet) - prev_bet
-                if contribution > 0:
-                    current_pot['amount'] += contribution
-                    player.current_bet -= contribution
-            
-            self.side_pots.append(current_pot)
-            prev_bet = all_in_player.current_bet
-        
-        # 主池包含剩余的下注
-        main_pot = {
-            'amount': sum(p.current_bet for p in active_players),
-            'eligible_players': [p for p in active_players if p.current_bet > 0]
-        }
-        
-        if main_pot['amount'] > 0:
-            self.side_pots.append(main_pot)
-    
-    def award_pot(self, winners: List[Player]):
-        """
-        向获胜者分发彩池。
-        
-        参数:
-            winners: 获胜者列表
-        """
-        if not winners:
-            return
-        
-        # 如果有边池，先分发边池
-        if self.side_pots:
-            for side_pot in self.side_pots:
-                eligible_winners = [w for w in winners if w in side_pot['eligible_players']]
-                if eligible_winners:
-                    amount_per_winner = side_pot['amount'] // len(eligible_winners)
-                    for winner in eligible_winners:
-                        winner.receive_award(amount_per_winner)
-        else:
-            # 没有边池，直接分主池
-            amount_per_winner = self.pot // len(winners)
-            for winner in winners:
-                winner.receive_award(amount_per_winner)
-        
-        # 重置彩池
-        self.pot = 0
-        self.side_pots = []
-    
+        return self.calculate_side_pots()
+
     def reset_round(self):
-        """
-        重置牌桌，准备开始新的一轮。
-        """
-        # 清空公共牌
         self.community_cards = []
-        
-        # 重置彩池和下注
         self.pot = 0
         self.side_pots = []
         self.current_bet = 0
-        
-        # 重置牌组
         self.deck = Deck()
-        
-        # 重置玩家手牌和状态
+
         for player in self.players:
             player.reset_hand()
-        
-        # 轮换庄家位置
+
         self.rotate_dealer()
-    
+
     def __str__(self) -> str:
-        """
-        返回牌桌的字符串表示。
-        """
         players_str = "\n".join(str(p) for p in self.players)
         community_str = ", ".join(str(card) for card in self.community_cards)
-        
-        return (f"牌桌信息:\n"
-                f"玩家: \n{players_str}\n"
-                f"公共牌: {community_str}\n"
-                f"主池: {self.pot}\n"
-                f"边池数: {len(self.side_pots)}\n"
-                f"当前最高下注: {self.current_bet}\n"
-                f"庄家位置: {self.dealer_position}\n"
-                f"小盲/大盲: {self.small_blind}/{self.big_blind}") 
+
+        return (
+            f"牌桌信息:\n"
+            f"玩家: \n{players_str}\n"
+            f"公共牌: {community_str}\n"
+            f"主池: {self.pot}\n"
+            f"边池数: {len(self.side_pots)}\n"
+            f"当前最高下注: {self.current_bet}\n"
+            f"庄家位置: {self.dealer_position}\n"
+            f"小盲/大盲: {self.small_blind}/{self.big_blind}"
+        )

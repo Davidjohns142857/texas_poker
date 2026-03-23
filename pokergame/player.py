@@ -17,6 +17,7 @@ class Player:
         hand: 玩家的手牌
         is_active: 玩家是否仍在当前牌局中活跃
         current_bet: 当前轮次中已下注的筹码数
+        total_bet: 当前牌局累计下注总额（用于边池结算）
         is_all_in: 玩家是否全押
         position: 玩家在桌子上的位置
         character: 玩家选择的JoJo角色
@@ -29,7 +30,7 @@ class Player:
     def __init__(self, name: str, chips: int, position: int):
         """
         初始化一个玩家。
-        
+
         参数:
             name: 玩家姓名
             chips: 初始筹码数量
@@ -40,15 +41,27 @@ class Player:
         self.hand = Hand()
         self.is_active = True
         self.current_bet = 0
+        self.total_bet = 0
+        self.waived_current_bet = 0  # 技能等效果产生的“视为已跟注但不入池”额度
         self.is_all_in = False
         self.position = position
-        
+
         # JoJo主题相关属性
         self.character = None  # 玩家的角色
         self.skill = None  # 玩家的技能
         self.stand = None  # 玩家的替身
         self.active_rewards = []  # 玩家的活跃奖励效果
         self.is_permanent_big_blind = False  # 是否永久处于大盲注位
+        self.is_skill_suppressed = False  # 本局是否被封禁技能（如普奇技能）
+
+        # 任务追踪变量 - 每个玩家独立追踪，在每次操作后更新
+        # 这些变量与筹码数量同步，在每个小操作后实时更新
+        self.task_chip_gain_count = 0  # 筹码获得次数（用于"世界"和"白金之星"任务）
+        self.task_fold_count = 0  # 弃牌次数（用于"天堂制造"任务）
+        self.task_locks = {}  # 任务锁定状态 {task_id: is_locked}
+
+        # 替身奖励使用记录 - 每轮重置
+        self.reward_uses_this_round = {}  # {reward_type: times_used}
     
     def set_character(self, character: 'Character') -> None:
         """
@@ -77,7 +90,7 @@ class Player:
         """
         self.stand = stand
         if stand:
-            stand.assign_owner(self)
+            stand.assign_to_player(self)
     
     def can_use_skill(self, game_state: 'GameState') -> bool:
         """
@@ -114,11 +127,17 @@ class Player:
         self.hand.clear()
         self.is_active = True
         self.current_bet = 0
+        self.total_bet = 0
+        self.waived_current_bet = 0
         self.is_all_in = False
-        
+
         # 重置技能状态
         if self.skill:
             self.skill.reset_for_new_round()
+
+        # 重置替身奖励使用记录（每轮限一次）
+        self.reward_uses_this_round = {}
+        self.is_skill_suppressed = False
     
     def add_cards(self, cards: List[Card]):
         """
@@ -163,19 +182,80 @@ class Player:
         返回:
             实际下注金额
         """
+        if amount <= 0:
+            return 0
+
         if amount >= self.chips:
             amount = self.chips
             self.is_all_in = True
         
         self.chips -= amount
         self.current_bet += amount
+        self.total_bet += amount
         return amount
+
+    def gain_chips(self, amount: int, count_as_task_event: bool = True) -> int:
+        """
+        增加玩家筹码。
+
+        参数:
+            amount: 增加数量
+            count_as_task_event: 是否计入任务“获得筹码次数”
+
+        返回:
+            实际增加数量
+        """
+        if amount <= 0:
+            return 0
+
+        self.chips += amount
+        if count_as_task_event:
+            self._increment_task_chip_gain_count()
+        return amount
+
+    def lose_chips(self, amount: int) -> int:
+        """
+        扣除玩家筹码（不会扣成负数）。
+
+        参数:
+            amount: 扣除数量
+
+        返回:
+            实际扣除数量
+        """
+        if amount <= 0:
+            return 0
+
+        loss = min(self.chips, amount)
+        self.chips -= loss
+        return loss
+
+    def refund_bet(self, amount: int) -> int:
+        """
+        从当前下注中退回筹码给玩家（用于特殊技能/效果）。
+
+        参数:
+            amount: 期望退回数量
+
+        返回:
+            实际退回数量
+        """
+        if amount <= 0:
+            return 0
+
+        refund = min(amount, self.current_bet)
+        self.current_bet -= refund
+        self.total_bet = max(0, self.total_bet - refund)
+        self.chips += refund
+        return refund
     
     def fold(self):
         """
         玩家弃牌。
         """
         self.is_active = False
+        # 更新任务追踪：弃牌次数 +1
+        self._increment_task_fold_count()
     
     def call(self, table_bet: int) -> int:
         """
@@ -216,11 +296,11 @@ class Player:
     def receive_award(self, amount: int):
         """
         玩家获得奖金。
-        
+
         参数:
             amount: 获得的奖金金额
         """
-        self.chips += amount
+        self.gain_chips(amount, count_as_task_event=True)
     
     def take_action(self, action: str, amount: int = 0, table_bet: int = 0) -> Tuple[str, int]:
         """
@@ -281,4 +361,77 @@ class Player:
         """
         返回玩家的详细表示，用于调试。
         """
-        return f"Player(name='{self.name}', chips={self.chips}, position={self.position}, active={self.is_active}, current_bet={self.current_bet}, all_in={self.is_all_in})" 
+        return f"Player(name='{self.name}', chips={self.chips}, position={self.position}, active={self.is_active}, current_bet={self.current_bet}, all_in={self.is_all_in})"
+
+    # ========== 任务追踪方法 ==========
+    # 这些方法在每个小操作后更新玩家的任务进度变量
+    # 与筹码数量同步，确保任务进度实时准确
+
+    def _increment_task_chip_gain_count(self):
+        """
+        增加筹码获得次数计数器（用于"世界"和"白金之星"任务）。
+        在以下情况调用：
+        - receive_award() 获得底池奖金
+        - 技能获得筹码
+        - 命运牌获得筹码
+        """
+        if not self.task_locks.get('the_world', False) and not self.task_locks.get('star_platinum', False):
+            self.task_chip_gain_count += 1
+
+    def _increment_task_fold_count(self):
+        """
+        增加弃牌次数计数器（用于"天堂制造"任务）。
+        在 fold() 方法中调用。
+        """
+        if not self.task_locks.get('made_in_heaven', False):
+            self.task_fold_count += 1
+
+    def lock_task(self, task_id: str):
+        """
+        锁定任务，防止该玩家继续为该任务累积进度。
+        当其他玩家完成任务时调用。
+
+        参数:
+            task_id: 任务ID（例如 'the_world', 'star_platinum', 'made_in_heaven'）
+        """
+        self.task_locks[task_id] = True
+
+    def get_task_progress(self, task_id: str) -> int:
+        """
+        获取指定任务的当前进度。
+
+        参数:
+            task_id: 任务ID
+
+        返回:
+            任务进度值
+        """
+        if task_id in ['the_world', 'star_platinum']:
+            return self.task_chip_gain_count if not self.task_locks.get(task_id, False) else 0
+        elif task_id == 'made_in_heaven':
+            return self.task_fold_count if not self.task_locks.get(task_id, False) else 0
+        return 0
+
+    def can_use_reward(self, reward_type: str, max_uses: int = 1) -> bool:
+        """
+        检查玩家是否可以使用指定的替身奖励。
+
+        参数:
+            reward_type: 奖励类型（例如 'extra_betting_round', 'disable_raise', 'replace_hole_cards'）
+            max_uses: 本轮最大使用次数（默认1）
+
+        返回:
+            是否可以使用
+        """
+        used_count = self.reward_uses_this_round.get(reward_type, 0)
+        return used_count < max_uses
+
+    def use_reward(self, reward_type: str):
+        """
+        标记替身奖励已使用一次。
+
+        参数:
+            reward_type: 奖励类型
+        """
+        current_count = self.reward_uses_this_round.get(reward_type, 0)
+        self.reward_uses_this_round[reward_type] = current_count + 1 

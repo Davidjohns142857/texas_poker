@@ -23,6 +23,7 @@ class GameState:
     
     def __init__(self):
         """初始化游戏状态"""
+        self.game = None
         self.players = []
         self.active_players = []
         self.community_cards = []
@@ -41,6 +42,7 @@ class GameState:
             game: Game对象
         """
         # 从game对象中提取状态
+        self.game = game
         self.players = game.table.players
         self.active_players = [p for p in self.players if p.is_active]
         self.community_cards = game.table.community_cards

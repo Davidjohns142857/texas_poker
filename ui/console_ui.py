@@ -109,29 +109,27 @@ def display_tasks(task_manager: TaskManager):
     参数:
         task_manager: 任务管理器对象
     """
-    if not task_manager or not task_manager.active_stands:
+    if not task_manager:
         print("没有活跃的任务")
         return
-    
+
+    tasks = task_manager.get_active_tasks_info() if hasattr(task_manager, "get_active_tasks_info") else []
+    if not tasks:
+        print("没有活跃的任务")
+        return
+
     print(f"\n{Colors.BOLD}{Colors.MAGENTA}【活跃任务】{Colors.RESET}")
-    for i, stand in enumerate(task_manager.active_stands):
-        # 获取任务进度百分比
-        progress_percent = 0
-        if hasattr(stand, 'task_target') and stand.task_target > 0:
-            progress_percent = min(100, int(stand.task_progress / stand.task_target * 100))
-        
-        # 任务状态
-        status = ""
-        if stand.is_completed:
-            status = f"{Colors.GREEN}[已完成]{Colors.RESET}"
-            if stand.owner:
-                status += f" 归属: {stand.owner.name}"
-        else:
-            status = f"{Colors.YELLOW}[进行中 {progress_percent}%]{Colors.RESET}"
-        
-        print(f"{i+1}. 替身: {stand.name}")
-        print(f"   任务: {stand.task_description}")
-        print(f"   奖励: {stand.reward_description}")
+    for i, task in enumerate(tasks):
+        status = f"{Colors.GREEN}[已完成]{Colors.RESET}" if task.get("completed") else f"{Colors.YELLOW}[进行中]{Colors.RESET}"
+        if task.get("completed_by"):
+            status += f" 归属: {task['completed_by']}"
+
+        print(f"{i+1}. 替身: {task.get('stand_name', task.get('name', '未知'))}")
+        print(f"   任务: {task.get('description', '未知任务')}")
+        print(f"   目标: {task.get('target', '-')}")
+        reward = task.get("reward_description", "")
+        if reward:
+            print(f"   奖励: {reward}")
         print(f"   状态: {status}")
         print()
 
@@ -151,6 +149,8 @@ def get_player_action(player: Player, available_actions: List[str], required_bet
     print(f"\n{Colors.BOLD}{Colors.CYAN}【您的回合】{Colors.RESET}")
     print(f"当前筹码: {player.chips}, 已下注: {player.current_bet}")
     
+    actions = list(available_actions)
+
     # 显示可用行动
     print(f"\n{Colors.YELLOW}可选操作:{Colors.RESET}")
     
@@ -168,24 +168,24 @@ def get_player_action(player: Player, available_actions: List[str], required_bet
     if player.skill and hasattr(player, 'can_use_skill') and callable(player.can_use_skill):
         # 通常这里会需要GameState对象，但我们暂时无法获取，所以默认为False
         can_use_skill = player.skill is not None
-        if can_use_skill:
+        if can_use_skill and "skill" not in actions:
             action_names["skill"] = f"使用技能: {player.skill.name}" if player.skill else "使用技能"
-            available_actions.append("skill")
+            actions.append("skill")
     
     # 显示可用操作
-    for i, action in enumerate(available_actions):
+    for i, action in enumerate(actions):
         print(f"{i+1}. {action_names.get(action, action)}")
     
     # 获取玩家输入
     while True:
         try:
-            choice = input(f"\n{Colors.BOLD}请选择操作 (1-{len(available_actions)}): {Colors.RESET}")
+            choice = input(f"\n{Colors.BOLD}请选择操作 (1-{len(actions)}): {Colors.RESET}")
             
             # 处理数字选择
             if choice.isdigit():
                 idx = int(choice) - 1
-                if 0 <= idx < len(available_actions):
-                    action = available_actions[idx]
+                if 0 <= idx < len(actions):
+                    action = actions[idx]
                     
                     # 处理需要额外输入的操作
                     if action == "raise":
@@ -213,7 +213,7 @@ def get_player_action(player: Player, available_actions: List[str], required_bet
                     elif action == "skill":
                         return (action, 0)
                 else:
-                    print(f"{Colors.RED}无效的选择，请输入 1 到 {len(available_actions)} 之间的数字{Colors.RESET}")
+                    print(f"{Colors.RED}无效的选择，请输入 1 到 {len(actions)} 之间的数字{Colors.RESET}")
             else:
                 print(f"{Colors.RED}请输入数字{Colors.RESET}")
         except ValueError:
@@ -243,7 +243,8 @@ def get_character_selection(available_characters: List[Character]) -> Character:
         print(f"   技能: {Colors.GREEN}{character.skill_name}{Colors.RESET}")
         print(f"   技能描述: {character.skill_description}")
         print(f"   命运牌: {character.destiny_card_repr}")
-        print(f"   命运效果: {character.destiny_card_effect}")
+        fate_display = getattr(character, "destiny_card_effect_display", character.destiny_card_effect)
+        print(f"   命运效果: {fate_display}")
         print()
     
     while True:

@@ -22,17 +22,16 @@ The main game entry point with interactive console UI. Prompts for player config
 ### Testing
 ```bash
 # Run all tests
-python -m pytest
+python -m pytest tests/
 
 # Run specific test files
-python test_pokergame_basics.py      # Basic poker mechanics
-python test_evaluator.py             # Hand evaluation
-python test_game.py                  # Core game logic
-python test_jojo_features.py         # JoJo features (characters, skills, stands)
-python test_jojo_destiny_task.py     # Destiny cards and task system
-python test_robot.py                 # AI player behavior
-python test_integrated_game.py       # Full integration test
-python test_complete_game.py         # Complete game flow
+python -m pytest tests/test_pokergame_basics.py      # Basic poker mechanics
+python -m pytest tests/test_evaluator.py             # Hand evaluation
+python -m pytest tests/test_jojo_features.py         # JoJo features (characters, skills, stands)
+python -m pytest tests/test_jojo_destiny_task.py     # Destiny cards and task system
+python -m pytest tests/test_robot.py                 # AI player behavior
+python -m pytest tests/test_complete_game.py         # Complete game flow
+python -m pytest tests/test_game_flow.py             # Full integration test
 ```
 
 ### Automated Testing
@@ -65,17 +64,35 @@ Theme-specific mechanics layered on top of base poker:
 **Key Integration Point**: `pokergame/game.py` imports and uses JoJo features throughout game flow, calling `_trigger_skills()` and `_check_destiny_card()` at appropriate points.
 
 ### Robot AI (`robot/`)
-- **`robot_player.py`**: AI player with two strategy modes:
-  - `basic`: Hand strength + pot odds based decisions
-  - `advanced`: Position-aware, stage-adaptive strategy with aggression tuning
+- **`robot_player.py`**: AI player with comprehensive poker strategy implementation:
+  - `basic`: Basic hand strength + pot odds based decisions
+  - `chen_formula`: Chen's formula for preflop hand evaluation + postflop pot odds strategy
+  - `monte_carlo`: Monte Carlo simulation for accurate win rate calculation
+  - `advanced`: Comprehensive strategy combining position, stage, and opponent modeling
+
+**Features**:
+- **Chen's Formula**: Preflop hand strength evaluation (0-20 score)
+- **Monte Carlo Simulation**: Accurate win rate estimation through random sampling
+- **Pot Odds & Implied Odds**: Mathematical decision making
+- **Draw Potential**: Evaluation of flush/straight draws using "outs" counting
+- **Bluffing**: Semi-bluff and pure bluff based on aggression parameter
+- **Position Strategy**: Adjusts play based on table position (early/middle/late/button)
+- **Aggression Control**: 0.0-1.0 parameter controls bluff frequency and betting size
+
+**See `docs/MODULE_API_REFERENCE.md` for detailed API documentation.**
 
 ### Data Management (`data/`)
-- **`models.py`**: Data classes (CharacterData, StandData)
-- **`loader.py`**: Parses `character.csv` and `STAND.csv` (tab-delimited text files with UTF-8/GBK encoding fallback)
+- **`models.py`**: Data classes (CharacterData, StandData) - Legacy support
+- **`loader.py`**: Parses `character.txt` and `STAND.txt` (tab-delimited text files) - Legacy support
+- **`json_loader.py`**: **NEW** JSON data loader (recommended)
 
-CSV files are located in root directory:
-- `character.csv`: Character name, destiny card, skill name, skill description, fate effect
-- `STAND.csv`: Stand name, task description, reward ability
+Data files (use JSON format for new development):
+- `data/characters.json`: **RECOMMENDED** Character definitions with skills and fate cards
+- `data/stands.json`: **RECOMMENDED** Stand tasks and rewards
+- `data/character.txt`: Legacy format (kept for backward compatibility)
+- `data/STAND.txt`: Legacy format (kept for backward compatibility)
+
+**See `docs/DATA_MAINTENANCE_GUIDE.md` for detailed data maintenance instructions.**
 
 ### User Interface (`ui/`)
 - **`console_ui.py`**: Console-based UI with Chinese language display for game state, player hands, task progress, and character selection
@@ -175,8 +192,22 @@ Note: The `game.mdc` file contains Pixi.js/TypeScript game development rules tha
 3. Implement `check_completion()` method with completion criteria
 4. Add to STAND.csv with task description and reward
 
-## File Change Tracking
+## Documentation Structure
 
-Per the Cursor rules, maintain change logs in:
-- **`deck.md`**: Detailed work log with chronological development history
-- **`README.md`**: High-level file structure and feature descriptions
+The project maintains several documentation files:
+- **`README.md`**: Project overview, quick start guide, and file structure
+- **`HOW_TO_PLAY.md`**: Complete game rules and playing instructions
+- **`CHANGELOG.md`**: Development history and update log
+- **`CLAUDE.md`**: This file - development guide for Claude Code
+- **`docs/DEVELOPMENT.md`**: Detailed architecture and development documentation
+
+## Testing Structure
+
+All test files are organized in the `tests/` directory:
+- `tests/test_pokergame_basics.py`: Basic poker components
+- `tests/test_evaluator.py`: Hand evaluation logic
+- `tests/test_jojo_features.py`: JoJo character and stand features
+- `tests/test_jojo_destiny_task.py`: Destiny card and task system
+- `tests/test_robot.py`: Robot player AI
+- `tests/test_complete_game.py`: Complete game flow
+- `tests/test_game_flow.py`: Full integration testing

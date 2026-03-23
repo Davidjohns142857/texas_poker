@@ -1,85 +1,245 @@
 """
-定义游戏（Game）类，实现德州扑克游戏的核心逻辑。
+定义游戏（Game）类，实现德州扑克游戏核心逻辑（JSON 路线）。
 """
 from typing import List, Dict, Optional, Tuple, Any
 import random
 
 from .player import Player
 from .table import Table
-from .deck import Deck
-from .evaluator import Evaluator
-from .simple_evaluator import SimpleEvaluator
+from .evaluator import Evaluator, HandRank
+from .decision_strategy import (
+    AbilityDecisionContext,
+    AbilityDecisionStrategy,
+    BettingDecisionContext,
+    BettingDecisionStrategy,
+    HybridAbilityDecisionStrategy,
+    RandomBettingDecisionStrategy,
+)
 
-# 导入JoJo相关特性
 from jojo_features.character import Character
-from jojo_features.skill import Skill, TriggerPoint, create_skill
+from jojo_features.skill import TriggerPoint, create_skill
 from jojo_features.stand import Stand
 from jojo_features.game_state import GameState
 from jojo_features.destiny import DestinyCardManager
 from jojo_features.task import TaskManager
 
 
+RANK_NAME_CN = {
+    HandRank.HIGH_CARD: "高牌",
+    HandRank.ONE_PAIR: "一对",
+    HandRank.TWO_PAIR: "两对",
+    HandRank.THREE_OF_A_KIND: "三条",
+    HandRank.STRAIGHT: "顺子",
+    HandRank.FLUSH: "同花",
+    HandRank.FULL_HOUSE: "葫芦",
+    HandRank.FOUR_OF_A_KIND: "四条",
+    HandRank.STRAIGHT_FLUSH: "同花顺",
+    HandRank.ROYAL_FLUSH: "皇家同花顺",
+}
+
+
 class Game:
     """
-    游戏类，负责管理德州扑克游戏的主要流程，整合Player、Table和Evaluator。
-    
-    属性:
-        table: 牌桌对象
-        max_rounds: 最大游戏轮数
-        current_round: 当前游戏轮数
-        game_state: 游戏状态，用于技能系统
-        characters: 可用角色列表
-        stands: 可用替身列表
-        destiny_manager: 命运牌管理器
-        task_manager: 任务管理器
+    游戏类，负责管理德州扑克游戏的主要流程。
     """
-    
-    def __init__(self, player_names: List[str], initial_chips: int = 1000,
-                 small_blind: int = 5, big_blind: int = 10, max_rounds: int = 100,
-                 characters: List[Character] = None, stands: List[Stand] = None):
-        """
-        初始化一个游戏实例。
-        
-        参数:
-            player_names: 玩家名称列表
-            initial_chips: 每位玩家的初始筹码数量
-            small_blind: 小盲注金额
-            big_blind: 大盲注金额
-            max_rounds: 最大游戏轮数
-            characters: 可用角色列表，如果为None则不使用角色系统
-            stands: 可用替身列表，如果为None则不使用替身系统
-        """
+
+    def __init__(
+        self,
+        player_names: List[str],
+        initial_chips: int = 1000,
+        small_blind: int = 5,
+        big_blind: int = 10,
+        max_rounds: int = 100,
+        characters: Optional[List[Character]] = None,
+        stands: Optional[List[Stand]] = None,
+        betting_strategy: Optional[BettingDecisionStrategy] = None,
+        ability_strategy: Optional[AbilityDecisionStrategy] = None,
+    ):
         self.table = Table(small_blind=small_blind, big_blind=big_blind)
         self.max_rounds = max_rounds
         self.current_round = 0
         self.game_state = GameState()
+
         self.characters = characters or []
         self.stands = stands or []
-        
-        # 初始化命运牌管理器和任务管理器
+
         self.destiny_manager = DestinyCardManager()
-        self.task_manager = TaskManager(stands)
-        
-        # 初始化任务
-        if stands:
-            self.task_manager.initialize_tasks(stands, 3)
-        
-        # 添加玩家到牌桌
+        self.task_manager = TaskManager(self.stands)
+
+        self.total_chips_created = 0
+        self.total_chips_destroyed = 0
+        self.end_round = False
+        self.force_showdown = False
+        self.round_start_chips: Dict[str, int] = {}
+        self.last_showdown_winners: set[str] = set()
+        self.betting_strategy = betting_strategy or RandomBettingDecisionStrategy()
+        self.ability_strategy = ability_strategy or HybridAbilityDecisionStrategy()
+
         for name in player_names:
             self.table.add_player(name, initial_chips)
-    
+
+    def _sync_game_state(self):
+        self.game_state.update_from_game(self)
+
+    def _is_human_player(self, player: Player) -> bool:
+        return player.__class__.__name__ == "HumanPlayer"
+
+    def _build_ability_context(
+        self,
+        player: Player,
+        decision_key: str,
+        prompt: str,
+        options: Optional[List[int]] = None,
+        trigger_point: Optional[TriggerPoint] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> AbilityDecisionContext:
+        return AbilityDecisionContext(
+            stage=self.game_state.current_stage,
+            decision_key=decision_key,
+            prompt=prompt,
+            options=list(options or []),
+            trigger_point=trigger_point.name if trigger_point else "",
+            community_cards=list(self.table.community_cards),
+            pot=self.table.pot,
+            table_current_bet=self.table.current_bet,
+            player_current_bet=player.current_bet,
+            player_chips=player.chips,
+            metadata=metadata or {},
+        )
+
+    def _choose_yes_no(
+        self,
+        player: Player,
+        prompt: str,
+        decision_key: str = "",
+        trigger_point: Optional[TriggerPoint] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        context = self._build_ability_context(
+            player=player,
+            decision_key=decision_key or "yes_no_decision",
+            prompt=prompt,
+            trigger_point=trigger_point,
+            metadata=metadata,
+        )
+        return self.ability_strategy.decide_yes_no(self, player, context)
+
+    def _choose_int_from_options(
+        self,
+        player: Player,
+        options: List[int],
+        prompt: str,
+        decision_key: str = "",
+        trigger_point: Optional[TriggerPoint] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        if not options:
+            raise ValueError("options 不能为空")
+        context = self._build_ability_context(
+            player=player,
+            decision_key=decision_key or "int_option_decision",
+            prompt=prompt,
+            options=options,
+            trigger_point=trigger_point,
+            metadata=metadata,
+        )
+        return self.ability_strategy.choose_int(self, player, options, context)
+
+    def _get_valid_actions(self, player: Player, disable_raise: bool = False) -> List[str]:
+        can_check = player.current_bet == self.table.current_bet
+        valid_actions: List[str] = ["fold"]
+        valid_actions.insert(0, "check" if can_check else "call")
+
+        if player.chips > 0:
+            if not disable_raise:
+                valid_actions.append("raise")
+            valid_actions.append("all-in")
+        return valid_actions
+
+    def _build_betting_context(
+        self,
+        player: Player,
+        disable_raise: bool = False,
+    ) -> BettingDecisionContext:
+        active_snapshots = [
+            {
+                "name": p.name,
+                "chips": p.chips,
+                "current_bet": p.current_bet,
+                "is_active": p.is_active,
+                "is_all_in": p.is_all_in,
+            }
+            for p in self.table.players
+            if p.is_active
+        ]
+        return BettingDecisionContext(
+            stage=self.game_state.current_stage,
+            community_cards=list(self.table.community_cards),
+            pot=self.table.pot,
+            table_current_bet=self.table.current_bet,
+            player_current_bet=player.current_bet,
+            player_chips=player.chips,
+            required_to_call=max(0, self.table.current_bet - player.current_bet),
+            small_blind=self.table.small_blind,
+            big_blind=self.table.big_blind,
+            valid_actions=self._get_valid_actions(player, disable_raise=disable_raise),
+            disable_raise=disable_raise,
+            active_player_snapshots=active_snapshots,
+        )
+
+    def _sanitize_betting_decision(
+        self,
+        player: Player,
+        action: str,
+        amount: int,
+        context: BettingDecisionContext,
+    ) -> Tuple[str, int]:
+        normalized_action = self._normalize_action(action)
+        valid_actions = context.valid_actions
+        if normalized_action not in valid_actions:
+            if "check" in valid_actions:
+                return "check", 0
+            if "call" in valid_actions:
+                return "call", context.required_to_call
+            return "fold", 0
+
+        if normalized_action == "check":
+            return "check", 0
+        if normalized_action == "fold":
+            return "fold", 0
+        if normalized_action == "call":
+            return "call", context.required_to_call
+        if normalized_action == "all-in":
+            return "all-in", player.chips
+        if normalized_action != "raise":
+            return "fold", 0
+
+        required = context.required_to_call
+        min_total = required + max(1, self.table.big_blind)
+        max_total = required + player.chips
+
+        if max_total <= required:
+            if "call" in valid_actions:
+                return "call", required
+            if "check" in valid_actions:
+                return "check", 0
+            return "fold", 0
+
+        clamped = max(min_total, amount)
+        clamped = min(clamped, max_total)
+        if clamped <= required:
+            if "call" in valid_actions:
+                return "call", required
+            if "check" in valid_actions:
+                return "check", 0
+            return "fold", 0
+        return "raise", clamped
+
     def assign_characters(self, assignments: Dict[str, str] = None):
-        """
-        为玩家分配角色和技能。
-        
-        参数:
-            assignments: 玩家名称到角色名称的映射字典，如果为None则随机分配
-        """
         if not self.characters:
             print("没有可用角色，跳过分配")
             return
-            
-        # 如果没有指定分配，则随机分配
+
         if assignments is None:
             available_characters = self.characters.copy()
             random.shuffle(available_characters)
@@ -87,33 +247,25 @@ class Game:
             for i, player in enumerate(self.table.players):
                 if i < len(available_characters):
                     assignments[player.name] = available_characters[i].name
-        
-        # 为玩家分配角色和技能
+
         for player in self.table.players:
-            if player.name in assignments:
-                character_name = assignments[player.name]
-                # 查找匹配的角色
-                character = next((c for c in self.characters if c.name == character_name), None)
-                if character:
-                    player.set_character(character)
-                    # 创建并分配对应的技能
-                    skill = create_skill(character.skill_name)
-                    if skill:
-                        player.set_skill(skill)
-                    print(f"为 {player.name} 分配角色: {character.name}，技能: {character.skill_name}")
-    
+            if player.name not in assignments:
+                continue
+            character_name = assignments[player.name]
+            character = next((c for c in self.characters if c.name == character_name), None)
+            if not character:
+                continue
+            player.set_character(character)
+            skill = create_skill(character.skill_name)
+            if skill:
+                player.set_skill(skill)
+            print(f"为 {player.name} 分配角色: {character.name}，技能: {character.skill_name}")
+
     def assign_stands(self, assignments: Dict[str, str] = None):
-        """
-        为玩家分配替身。
-        
-        参数:
-            assignments: 玩家名称到替身名称的映射字典，如果为None则随机分配
-        """
         if not self.stands:
             print("没有可用替身，跳过分配")
             return
-            
-        # 如果没有指定分配，则随机分配
+
         if assignments is None:
             available_stands = self.stands.copy()
             random.shuffle(available_stands)
@@ -121,497 +273,537 @@ class Game:
             for i, player in enumerate(self.table.players):
                 if i < len(available_stands):
                     assignments[player.name] = available_stands[i].name
-        
-        # 为玩家分配替身
+
         for player in self.table.players:
-            if player.name in assignments:
-                stand_name = assignments[player.name]
-                # 查找匹配的替身
-                stand = next((s for s in self.stands if s.name == stand_name), None)
-                if stand:
-                    player.set_stand(stand)
-                    print(f"为 {player.name} 分配替身: {stand.name}")
-    
-    def play_game(self) -> Player:
-        """
-        进行完整的游戏，直到只剩一名玩家或达到最大轮数。
-        
-        返回:
-            获胜者（剩余唯一的玩家或筹码最多的玩家）
-        """
-        # 游戏主循环
+            if player.name not in assignments:
+                continue
+            stand_name = assignments[player.name]
+            stand = next((s for s in self.stands if s.name == stand_name), None)
+            if stand:
+                player.set_stand(stand)
+                print(f"为 {player.name} 分配替身: {stand.name}")
+
+    def _check_and_complete_tasks(self):
+        completions = self.task_manager.try_complete_tasks(self.table.players)
+        for item in completions:
+            task = item["task"]
+            winner = item["player"]
+            stand = self.task_manager.task_to_stand.get(task.task_id)
+            if stand:
+                print(f"【替身任务完成】{winner.name} 完成了任务「{task.display_description}」，获得替身【{stand.name}】")
+            else:
+                print(f"【任务完成】{winner.name} 完成了任务「{task.display_description}」")
+
+    def play_game(self) -> Optional[Player]:
         while self.current_round < self.max_rounds:
-            self.current_round += 1
-            print(f"\n开始第 {self.current_round} 轮游戏:")
-            
-            # 更新游戏状态
-            self.game_state.current_round = self.current_round
-            
-            # 玩家少于2人时游戏结束
             active_players = [p for p in self.table.players if p.chips > 0]
             if len(active_players) < 2:
                 break
-            
-            # 进行一轮游戏
+
+            self.current_round += 1
+            self.game_state.current_round = self.current_round
+            print(f"\n开始第 {self.current_round} 轮游戏:")
             self.play_round()
-            
-            # 移除破产玩家
             self._remove_bankrupt_players()
-        
-        # 确定最终获胜者（筹码最多的玩家）
+
         return self._determine_winner()
-    
+
     def play_round(self):
-        """
-        进行一轮完整的德州扑克牌局。
-        """
-        # 1. 重置牌桌和玩家状态
+        self.end_round = False
+        self.force_showdown = False
         self.table.reset_round()
-        
-        # 2. 触发回合开始技能
+        self.game_state.current_stage = "preflop"
+        self._sync_game_state()
+        self.round_start_chips = {p.name: p.chips for p in self.table.players}
+        self.last_showdown_winners = set()
+
         self._trigger_skills(TriggerPoint.ROUND_START)
-        
-        # 3. 收取盲注
         self.table.post_blinds()
-        
-        # 4. 发底牌
         self.table.deal_hole_cards()
-        
-        # 更新游戏状态
-        self.game_state.update_from_game(self)
-        
-        # 打印当前状态
+        self._sync_game_state()
+
         print("\n发底牌后:")
         print(self.table)
-        
-        # 5. 触发翻牌前技能
+
         self._trigger_skills(TriggerPoint.BEFORE_FLOP)
-        
-        # 6. 第一轮下注（预翻牌阶段）
-        print("\n预翻牌阶段下注:")
-        self._trigger_skills(TriggerPoint.BEFORE_BETTING)
-        active_players = self._run_betting_round()
-        self._trigger_skills(TriggerPoint.AFTER_BETTING)
-        
+        active_players = self._run_betting_round(preflop=True)
+        if self.end_round:
+            return
+        if self.force_showdown:
+            self._trigger_skills(TriggerPoint.BEFORE_SHOWDOWN)
+            if self.end_round:
+                return
+            self._showdown()
+            return
         if len(active_players) <= 1:
             self._handle_early_showdown(active_players)
             return
-        
-        # 7. 发翻牌（3张公共牌）
+
+        # Flop
         self.table.deal_flop()
-        
-        # 更新游戏状态
-        self.game_state.update_from_game(self)
         self.game_state.current_stage = "flop"
-        
-        # 检查命运牌
-        for card in self.table.community_cards[-3:]:
-            self._check_destiny_card(card)
-        
-        # 触发翻牌后技能
+        self._sync_game_state()
+        for _card in self.table.community_cards[-3:]:
+            self._trigger_skills(TriggerPoint.AFTER_CARD_REVEALED)
         self._trigger_skills(TriggerPoint.AFTER_FLOP)
-        self._trigger_skills(TriggerPoint.AFTER_CARD_REVEALED)
-        
         print("\n发翻牌后:")
         print(f"公共牌: {' '.join(str(card) for card in self.table.community_cards)}")
-        
-        # 8. 第二轮下注（翻牌阶段）
-        print("\n翻牌阶段下注:")
-        self._trigger_skills(TriggerPoint.BEFORE_BETTING)
-        active_players = self._run_betting_round()
-        self._trigger_skills(TriggerPoint.AFTER_BETTING)
-        
+
+        active_players = self._run_betting_round(preflop=False)
+        if self.end_round:
+            return
+        if self.force_showdown:
+            self._trigger_skills(TriggerPoint.BEFORE_SHOWDOWN)
+            if self.end_round:
+                return
+            self._showdown()
+            return
         if len(active_players) <= 1:
             self._handle_early_showdown(active_players)
             return
-        
-        # 9. 发转牌（第4张公共牌）
+
+        # Turn
+        self._trigger_skills(TriggerPoint.BEFORE_TURN)
         self.table.deal_turn()
-        
-        # 更新游戏状态
-        self.game_state.update_from_game(self)
         self.game_state.current_stage = "turn"
-        
-        # 检查命运牌
-        self._check_destiny_card(self.table.community_cards[-1])
-        
-        # 触发转牌后技能
-        self._trigger_skills(TriggerPoint.AFTER_TURN)
+        self._sync_game_state()
         self._trigger_skills(TriggerPoint.AFTER_CARD_REVEALED)
-        
+        self._trigger_skills(TriggerPoint.AFTER_TURN)
         print("\n发转牌后:")
         print(f"公共牌: {' '.join(str(card) for card in self.table.community_cards)}")
-        
-        # 10. 第三轮下注（转牌阶段）
-        print("\n转牌阶段下注:")
-        self._trigger_skills(TriggerPoint.BEFORE_BETTING)
-        active_players = self._run_betting_round()
-        self._trigger_skills(TriggerPoint.AFTER_BETTING)
-        
+
+        active_players = self._run_betting_round(preflop=False)
+        if self.end_round:
+            return
+        if self.force_showdown:
+            self._trigger_skills(TriggerPoint.BEFORE_SHOWDOWN)
+            if self.end_round:
+                return
+            self._showdown()
+            return
         if len(active_players) <= 1:
             self._handle_early_showdown(active_players)
             return
-        
-        # 11. 发河牌（第5张公共牌）
+
+        # River
+        self._trigger_skills(TriggerPoint.BEFORE_RIVER)
         self.table.deal_river()
-        
-        # 更新游戏状态
-        self.game_state.update_from_game(self)
         self.game_state.current_stage = "river"
-        
-        # 检查命运牌
+        self._sync_game_state()
         self._check_destiny_card(self.table.community_cards[-1])
-        
-        # 触发河牌后技能
-        self._trigger_skills(TriggerPoint.AFTER_RIVER)
+        if self.end_round:
+            return
         self._trigger_skills(TriggerPoint.AFTER_CARD_REVEALED)
-        
+        self._trigger_skills(TriggerPoint.AFTER_RIVER)
+        if self.force_showdown:
+            self._trigger_skills(TriggerPoint.BEFORE_SHOWDOWN)
+            if self.end_round:
+                return
+            self._showdown()
+            return
         print("\n发河牌后:")
         print(f"公共牌: {' '.join(str(card) for card in self.table.community_cards)}")
-        
-        # 12. 第四轮下注（河牌阶段）
-        print("\n河牌阶段下注:")
-        self._trigger_skills(TriggerPoint.BEFORE_BETTING)
-        active_players = self._run_betting_round()
-        self._trigger_skills(TriggerPoint.AFTER_BETTING)
-        
+
+        active_players = self._run_betting_round(preflop=False)
+        if self.end_round:
+            return
         if len(active_players) <= 1:
             self._handle_early_showdown(active_players)
             return
-        
-        # 13. 触发摊牌前技能
+
         self._trigger_skills(TriggerPoint.BEFORE_SHOWDOWN)
-        
-        # 14. 摊牌和比牌
+        if self.end_round:
+            return
         self._showdown()
-    
+
+    def _should_activate_skill(self, player: Player, trigger_point: TriggerPoint) -> bool:
+        """
+        处理需要“可选择是否发动”的技能（按技能声明的 optional_trigger_points）。
+        """
+        if not player.skill:
+            return False
+
+        if not player.skill.is_optional_at(trigger_point):
+            return True
+
+        return self._choose_yes_no(
+            player,
+            f"是否发动技能「{player.skill.name}」？(y/n): ",
+            decision_key=f"skill:{player.skill.name}:{trigger_point.name}",
+            trigger_point=trigger_point,
+            metadata={"skill_name": player.skill.name},
+        )
+
     def _trigger_skills(self, trigger_point: TriggerPoint):
-        """
-        触发指定触发点的所有技能。
-
-        参数:
-            trigger_point: 技能触发点
-        """
-        # 更新游戏状态中的触发点
         self.game_state.set_trigger(trigger_point)
+        self.game_state.record_event("trigger", {"trigger_point": trigger_point.name})
+        self._sync_game_state()
 
-        # 记录触发事件
-        self.game_state.record_event("trigger", {
-            "trigger_point": trigger_point.name
-        })
-
-        # 检查每个玩家的技能是否可以触发
         for player in self.table.players:
-            if player.skill and player.skill.trigger_point == trigger_point:
-                if player.can_use_skill(self.game_state):
-                    result = player.use_skill(self.game_state)
-                    print(result.get("message", ""))
+            if not player.skill:
+                continue
+            allow_inactive = trigger_point in getattr(player.skill, "allow_inactive_triggers", [])
+            # 默认仅活跃玩家触发；个别技能可声明在特定触发点允许弃牌后触发
+            if not player.is_active and not allow_inactive:
+                continue
+            if getattr(player, "is_skill_suppressed", False):
+                continue
 
-                    # 跟踪筹码创造/销毁（JoJo特色规则）
-                    if "chips_created" in result:
-                        # 技能创造了新筹码
-                        if not hasattr(self, 'total_chips_created'):
-                            self.total_chips_created = 0
-                        self.total_chips_created += result["chips_created"]
+            triggers = [player.skill.trigger_point] + list(getattr(player.skill, "extra_trigger_points", []))
+            if trigger_point not in triggers:
+                continue
+            if not player.can_use_skill(self.game_state):
+                continue
+            if not self._should_activate_skill(player, trigger_point):
+                continue
 
-                    if "chips_destroyed" in result:
-                        # 技能销毁了筹码
-                        if not hasattr(self, 'total_chips_destroyed'):
-                            self.total_chips_destroyed = 0
-                        self.total_chips_destroyed += result["chips_destroyed"]
+            result = player.use_skill(self.game_state)
+            if result.get("message"):
+                print(result["message"])
 
-                    # YangoStar技能支付到底池（这个保持不变）
-                    if "pot_addition" in result:
-                        addition = result["pot_addition"]
-                        self.table.pot += addition
-    
-    def _run_betting_round(self) -> List[Player]:
-        """
-        进行一轮下注。
-        
-        返回:
-            下注后仍然活跃的玩家列表
-        """
-        # 获取玩家行动顺序
-        players_to_act = self.table.get_player_order()
-        
-        # 如果只有一个活跃玩家，直接返回
+            if "chips_created" in result:
+                self.total_chips_created += int(result["chips_created"])
+            if "chips_destroyed" in result:
+                self.total_chips_destroyed += int(result["chips_destroyed"])
+            if "pot_addition" in result:
+                self.table.pot += int(result["pot_addition"])
+
+            self._check_and_complete_tasks()
+
+    def _normalize_action(self, action: str) -> str:
+        if not isinstance(action, str):
+            return "fold"
+        action = action.lower().strip()
+        if action in {"all-in", "all_in", "allin"}:
+            return "all-in"
+        return action
+
+    def _run_betting_round(self, preflop: bool = False) -> List[Player]:
+        self._trigger_skills(TriggerPoint.BEFORE_BETTING)
+        if self.end_round or self.force_showdown:
+            return [p for p in self.table.players if p.is_active]
+
+        players_to_act = self.table.get_player_order(preflop=preflop)
         if len(players_to_act) <= 1:
-            return players_to_act
-        
-        # 标记已经行动过的玩家
-        acted_players = set()
-        
-        # 下注轮循环
-        betting_continues = True
-        while betting_continues:
-            # 检查是否所有活跃玩家都已行动且下注相等
-            active_players = [p for p in players_to_act if p.is_active]
-            betting_complete = len(acted_players) >= len(active_players)
-            
-            # 检查是否所有玩家的下注都相等（或已全押）
-            if betting_complete:
-                betting_complete = all(
-                    (p.current_bet == self.table.current_bet) or p.is_all_in
-                    for p in active_players
-                )
-            
-            if betting_complete or len(active_players) <= 1:
-                betting_continues = False
+            return [p for p in self.table.players if p.is_active]
+
+        disable_raise = False
+        for player in self.table.players:
+            if not player.stand or player.stand.stand_id != "star_platinum":
+                continue
+            if not player.stand.can_use_reward(player):
+                continue
+            print(f"\n【替身能力】{player.name} 拥有替身【白金之星】")
+            print("奖励：在下注轮开始前可禁止所有玩家加注（每轮一次）")
+            if self._choose_yes_no(
+                player,
+                "是否使用此奖励？(y/n): ",
+                decision_key="stand_reward:star_platinum:disable_raise",
+                metadata={"stand_id": "star_platinum"},
+            ):
+                player.stand.use_reward(player)
+                disable_raise = True
+                print(f"{player.name} 使用了【白金之星】，本轮禁止加注！")
                 break
-            
-            # 玩家依次行动
+
+        acted_players = set()
+
+        while True:
+            all_active = [p for p in self.table.players if p.is_active]
+            active_can_act = [p for p in self.table.players if p.is_active and not p.is_all_in]
+
+            if len(all_active) <= 1:
+                break
+            if not active_can_act:
+                break
+
+            betting_complete = len(acted_players) >= len(active_can_act) and all(
+                (p.current_bet == self.table.current_bet) or p.is_all_in
+                for p in all_active
+            )
+            if betting_complete:
+                break
+
             for player in players_to_act:
-                # 跳过非活跃或全押玩家
                 if not player.is_active or player.is_all_in:
                     continue
-                
-                # 获取玩家行动（这里使用模拟行动，后续会由真实玩家或AI决策替代）
-                action, amount = self._get_simulated_action(player)
+
+                self._sync_game_state()
+                context = self._build_betting_context(player, disable_raise=disable_raise)
+                action, amount = self._get_simulated_action(player, context=context)
+                action, amount = self._sanitize_betting_decision(player, action, amount, context)
                 acted_players.add(player)
-                
+
+                previous_table_bet = self.table.current_bet
                 print(f"{player.name} {action} {amount if amount > 0 else ''}")
-                
-                # 根据行动类型执行操作
+
                 if action == "fold":
                     player.fold()
-                    # 记录弃牌事件，用于技能和替身任务
                     self.game_state.record_event("player_fold", {"player": player.name})
-                    # 触发弃牌技能
                     self._trigger_skills(TriggerPoint.PLAYER_FOLD)
-                    # 更新任务进度
-                    self.task_manager.update_all_tasks("player_fold", {"player": player.name}, self.table.players)
-                    # 检查任务完成情况
-                    self.task_manager.check_task_completion(player)
                 elif action == "check":
-                    pass  # 不需要额外操作
+                    pass
                 elif action == "call":
-                    call_amount = player.call(self.table.current_bet)
-                    # 更新任务进度
-                    self.task_manager.update_all_tasks("player_call", {"player": player.name, "amount": call_amount}, self.table.players)
+                    player.call(self.table.current_bet)
                 elif action == "raise":
-                    raise_amount = player.raise_bet(self.table.current_bet, amount)
-                    self.table.current_bet = player.current_bet
-                    # 更新任务进度
-                    self.task_manager.update_all_tasks("player_raise", {"player": player.name, "amount": raise_amount}, self.table.players)
+                    if disable_raise:
+                        print(f"{player.name} 无法加注，自动跟注。")
+                        player.call(self.table.current_bet)
+                    else:
+                        # amount 约定为本次总投入（含跟注），转换为 raise_by
+                        to_call = max(0, self.table.current_bet - player.current_bet)
+                        raise_by = max(0, amount - to_call)
+                        player.raise_bet(self.table.current_bet, raise_by)
+                        self.table.current_bet = max(self.table.current_bet, player.current_bet)
                 elif action == "all-in":
                     all_in_amount = player._place_bet(player.chips)
                     self.table.current_bet = max(self.table.current_bet, player.current_bet)
-                    # 记录全押事件
                     self.game_state.record_event("player_all_in", {"player": player.name, "amount": all_in_amount})
-                    # 触发全押技能
                     self._trigger_skills(TriggerPoint.PLAYER_ALL_IN)
-                    # 更新任务进度
-                    self.task_manager.update_all_tasks("player_all_in", {"player": player.name, "amount": all_in_amount}, self.table.players)
-                    # 检查任务完成情况
-                    self.task_manager.check_task_completion(player)
-                
-                # 重新检查玩家行动顺序，因为可能有人加注
-                if action in ["raise", "all-in"]:
-                    # 重置已行动集合，只保留当前玩家
+                else:
+                    # 无效动作默认弃牌，避免死循环
+                    player.fold()
+
+                self._check_and_complete_tasks()
+
+                # 只有当最高注被抬高时，其他玩家才需要重新响应
+                if self.table.current_bet > previous_table_bet:
                     acted_players = {player}
-                
-                # 如果只剩一个活跃玩家，结束下注
-                active_players = [p for p in players_to_act if p.is_active]
-                if len(active_players) <= 1:
-                    betting_continues = False
+
+                if self.end_round or self.force_showdown:
+                    return [p for p in self.table.players if p.is_active]
+
+                if len([p for p in self.table.players if p.is_active]) <= 1:
                     break
-        
-        # 收集下注到底池
+
         self.table.collect_bets()
-        
-        # 返回下注后仍活跃的玩家
-        return [p for p in players_to_act if p.is_active]
-    
-    def _get_simulated_action(self, player: Player) -> Tuple[str, int]:
+        self._sync_game_state()
+        self._trigger_skills(TriggerPoint.AFTER_BETTING)
+        if self.end_round or self.force_showdown:
+            return [p for p in self.table.players if p.is_active]
+
+        for player in self.table.players:
+            if not player.stand or player.stand.stand_id != "the_world":
+                continue
+            if not player.stand.can_use_reward(player):
+                continue
+            print(f"\n【替身能力】{player.name} 拥有替身【世界】")
+            print("奖励：下注轮结束后可追加一个额外下注轮（每轮一次）")
+            if self._choose_yes_no(
+                player,
+                "是否使用此奖励？(y/n): ",
+                decision_key="stand_reward:the_world:extra_betting_round",
+                metadata={"stand_id": "the_world"},
+            ):
+                player.stand.use_reward(player)
+                print(f"{player.name} 使用了【世界】，触发额外下注轮！")
+                self._run_betting_round(preflop=False)
+                break
+
+        return [p for p in self.table.players if p.is_active]
+
+    def _get_simulated_action(
+        self,
+        player: Player,
+        context: Optional[BettingDecisionContext] = None,
+    ) -> Tuple[str, int]:
         """
-        获取模拟的玩家行动，供测试使用。
-        在实际游戏中，这将由玩家输入或AI决策替代。
-        
-        参数:
-            player: 需要行动的玩家
-            
-        返回:
-            (行动类型, 下注金额)，例如 ("raise", 20)
+        统一下注决策入口（兼容旧方法名）。
         """
-        # 检查玩家可以执行的操作
-        can_check = player.current_bet == self.table.current_bet
-        must_call_amount = self.table.current_bet - player.current_bet
-        
-        # 随机决定操作
-        r = random.random()
-        
-        # 如果可以过牌且不需要跟注
-        if can_check:
-            if r < 0.7:  # 70%的概率过牌
-                return ("check", 0)
-            elif r < 0.9:  # 20%的概率加注
-                raise_amount = min(
-                    random.randint(self.table.big_blind, self.table.big_blind * 4),
-                    player.chips
-                )
-                return ("raise", raise_amount)
-            else:  # 10%的概率弃牌（虽然可以过牌）
-                return ("fold", 0)
-        else:  # 需要跟注
-            if r < 0.4:  # 40%的概率跟注
-                return ("call", must_call_amount)
-            elif r < 0.6:  # 20%的概率加注
-                raise_amount = min(
-                    must_call_amount + random.randint(
-                        self.table.big_blind,
-                        self.table.big_blind * 4
-                    ),
-                    player.chips
-                )
-                return ("raise", raise_amount)
-            else:  # 40%的概率弃牌
-                return ("fold", 0)
-    
+        if context is None:
+            context = self._build_betting_context(player, disable_raise=False)
+        return self.betting_strategy.decide_action(self, player, context)
+
     def _handle_early_showdown(self, active_players: List[Player]):
-        """
-        处理提前结束的牌局（只剩一个或没有活跃玩家）。
-        
-        参数:
-            active_players: 活跃玩家列表
-        """
         if len(active_players) == 1:
             winner = active_players[0]
-            winner.receive_award(self.table.pot)
-            print(f"\n{winner.name} 赢得了 {self.table.pot} 筹码（其他玩家都弃牌）")
-            
-            # 更新任务进度
-            self.task_manager.update_all_tasks("player_win", {
-                "player": winner.name,
-                "amount": self.table.pot,
-                "type": "early_win"
-            }, self.table.players)
-            
-            # 检查任务完成情况
-            self.task_manager.check_task_completion(winner)
-            
-            # 重置永久大盲注标记（如果是命运牌效果）
+            win_amount = self.table.pot
+            winner.receive_award(win_amount)
+            self.last_showdown_winners = {winner.name}
+            print(f"\n{winner.name} 赢得了 {win_amount} 筹码（其他玩家都弃牌）")
             if winner.is_permanent_big_blind:
                 winner.is_permanent_big_blind = False
                 print(f"{winner.name}获胜，不再永久处于大盲注位")
-            
             self.table.pot = 0
-        elif len(active_players) == 0:
-            print("\n所有玩家都弃牌，平分底池")
-            split_amount = self.table.pot // len(self.table.players)
-            for player in self.table.players:
-                player.receive_award(split_amount)
+            self.table.side_pots = []
+            self._check_and_complete_tasks()
+            self.game_state.current_stage = "showdown"
+            self._sync_game_state()
+            self._trigger_skills(TriggerPoint.AFTER_SHOWDOWN)
+            return
+
+        if len(active_players) == 0:
+            contributors = [p for p in self.table.players if p.total_bet > 0]
+            if not contributors:
+                return
+            split = self.table.pot // len(contributors)
+            for p in contributors:
+                p.receive_award(split)
+            self.last_showdown_winners = {p.name for p in contributors}
             self.table.pot = 0
-    
+            self.table.side_pots = []
+            self._check_and_complete_tasks()
+            self.game_state.current_stage = "showdown"
+            self._sync_game_state()
+            self._trigger_skills(TriggerPoint.AFTER_SHOWDOWN)
+
+    def _replace_hole_cards_for_reward(self, player: Player):
+        if not player.hand.cards:
+            return
+
+        max_replace = min(2, len(player.hand.cards))
+        num_to_replace = self._choose_int_from_options(
+            player,
+            list(range(1, max_replace + 1)),
+            f"请输入要更换的牌数 (1-{max_replace}): ",
+            decision_key="stand_reward:made_in_heaven:replace_count",
+            metadata={"stand_id": "made_in_heaven", "max_replace": max_replace},
+        )
+
+        if self._is_human_player(player):
+            selected_indexes = []
+            for i in range(num_to_replace):
+                while True:
+                    print(f"您的底牌：{' '.join(f'{j+1}.{str(card)}' for j, card in enumerate(player.hand.cards))}")
+                    try:
+                        idx = int(input(f"请选择第 {i+1} 张要更换的牌 (1-{len(player.hand.cards)}): ")) - 1
+                        if 0 <= idx < len(player.hand.cards) and idx not in selected_indexes:
+                            selected_indexes.append(idx)
+                            break
+                    except ValueError:
+                        pass
+                    print("输入无效，请重试。")
+        else:
+            selected_indexes = random.sample(range(len(player.hand.cards)), num_to_replace)
+
+        new_cards = self.table.deck.deal(num_to_replace)
+        for card_idx, new_card in zip(sorted(selected_indexes), new_cards):
+            player.hand.cards[card_idx] = new_card
+        print(f"{player.name} 已更换 {num_to_replace} 张底牌，当前底牌：{' '.join(str(c) for c in player.hand.cards)}")
+
     def _showdown(self):
-        """
-        进行摊牌和比牌，确定赢家。
-        """
         print("\n摊牌环节:")
-        
-        # 获取所有活跃玩家
+        self.game_state.current_stage = "showdown"
+        self._sync_game_state()
+        self.last_showdown_winners = set()
         active_players = [p for p in self.table.players if p.is_active]
         if not active_players:
-            print("没有活跃玩家，游戏结束")
+            print("没有活跃玩家，跳过摊牌")
             return
-        
-        # 检查摊牌时的底牌是否触发命运牌
+
+        for player in active_players:
+            if not player.stand or player.stand.stand_id != "made_in_heaven":
+                continue
+            if not player.stand.can_use_reward(player):
+                continue
+            print(f"\n【替身能力】{player.name} 拥有替身【天堂制造】")
+            print("奖励：开牌前可更换 1-2 张底牌（每轮一次）")
+            if self._choose_yes_no(
+                player,
+                "是否使用此奖励？(y/n): ",
+                decision_key="stand_reward:made_in_heaven:replace_cards",
+                metadata={"stand_id": "made_in_heaven"},
+            ):
+                player.stand.use_reward(player)
+                self._replace_hole_cards_for_reward(player)
+
         for player in active_players:
             for card in player.hand.cards:
                 self._check_destiny_card(card)
-        
-        # 计算每位玩家的最佳牌型
-        evaluator = SimpleEvaluator()
+                if self.end_round:
+                    return
+
+        evaluator = Evaluator()
+        hand_results: Dict[Player, Any] = {}
         for player in active_players:
-            # 所有牌（手牌 + 公共牌）
-            all_cards = player.hand.cards + self.table.community_cards
-            # 评估最佳手牌组合
-            player_best = evaluator.evaluate(all_cards)
-            player.hand_value = player_best[0]  # 牌型评分
-            player.hand_name = player_best[1]   # 牌型名称
-            player.best_cards = player_best[2]  # 最佳五张牌
+            result = evaluator.evaluate(player.hand.cards + self.table.community_cards)
+            hand_results[player] = result
+            player.hand_value = result.rank.value
+            player.hand_name = RANK_NAME_CN.get(result.rank, result.rank.name)
+            player.best_cards = result.cards
             print(f"{player.name} 的牌型: {player.hand_name}")
-            
-        # 确定赢家（可能有多个平手）
-        winners = []
-        best_value = min(p.hand_value for p in active_players)  # 注意：德州扑克中较小的值表示更好的牌型
-        
-        for player in active_players:
-            if player.hand_value == best_value:
-                winners.append(player)
-        
-        # 分配奖金
-        win_amount = self.table.pot // len(winners)
-        for winner in winners:
-            winner.receive_award(win_amount)
-            
-            # 记录获胜事件，用于技能和替身任务
-            win_event_data = {
-                "player": winner.name,
-                "amount": win_amount,
-                "hand": winner.hand_name
-            }
-            
-            self.game_state.record_event("player_win", win_event_data)
-            
-            # 更新任务进度
-            self.task_manager.update_all_tasks("player_win", win_event_data, self.table.players)
-            self.task_manager.update_all_tasks("showdown", {
-                "player": winner.name,
-                "hand": winner.hand_name,
-                "hand_value": winner.hand_value
-            }, self.table.players)
-            
-            # 检查任务完成情况
-            self.task_manager.check_task_completion(winner)
-            
-            # 重置永久大盲注标记（如果是命运牌效果）
-            if winner.is_permanent_big_blind:
-                winner.is_permanent_big_blind = False
-                print(f"{winner.name}获胜，不再永久处于大盲注位")
-            
-            print(f"{winner.name} 赢得了 {win_amount} 筹码")
-        
-        # 清空底池
+
+        pots = self.table.calculate_side_pots()
+        covered = sum(p["amount"] for p in pots)
+        extra = self.table.pot - covered
+        if extra > 0:
+            pots.append({"amount": extra, "eligible_players": active_players[:]})
+
+        if not pots:
+            pots = [{"amount": self.table.pot, "eligible_players": active_players[:]}]
+
+        for pot in pots:
+            eligible = [p for p in pot["eligible_players"] if p.is_active]
+            if not eligible or pot["amount"] <= 0:
+                continue
+
+            best_result = max(hand_results[p] for p in eligible)
+            winners = [p for p in eligible if hand_results[p] == best_result]
+
+            share = pot["amount"] // len(winners)
+            remainder = pot["amount"] % len(winners)
+
+            for i, winner in enumerate(winners):
+                amount = share + (1 if i < remainder else 0)
+                if amount <= 0:
+                    continue
+                winner.receive_award(amount)
+                self.last_showdown_winners.add(winner.name)
+                print(f"{winner.name} 赢得了 {amount} 筹码")
+                if winner.is_permanent_big_blind:
+                    winner.is_permanent_big_blind = False
+                    print(f"{winner.name}获胜，不再永久处于大盲注位")
+
         self.table.pot = 0
-    
+        self.table.side_pots = []
+        self._check_and_complete_tasks()
+        self._trigger_skills(TriggerPoint.AFTER_SHOWDOWN)
+
     def _remove_bankrupt_players(self):
-        """
-        移除破产的玩家（筹码为0）。
-        """
         self.table.players = [p for p in self.table.players if p.chips > 0]
-    
-    def _determine_winner(self) -> Player:
-        """
-        确定最终的获胜者（筹码最多的玩家）。
-        
-        返回:
-            获胜的玩家
-        """
+        for i, player in enumerate(self.table.players):
+            player.position = i
+        if self.table.players:
+            self.table.dealer_position %= len(self.table.players)
+        else:
+            self.table.dealer_position = -1
+
+    def _determine_winner(self) -> Optional[Player]:
         if not self.table.players:
-            raise ValueError("没有玩家，无法确定获胜者")
-            
+            return None
         return max(self.table.players, key=lambda p: p.chips)
-    
+
+    def _force_reveal_remaining_community_cards(self):
+        """
+        在命运牌等效果下补齐公共牌到 5 张，并对每张新增公共牌触发“翻牌后”技能。
+        仅河牌（第5张）会触发命运牌检查。
+        """
+        while len(self.table.community_cards) < 5:
+            self.table.deal_community_cards(1)
+            self._sync_game_state()
+            card = self.table.community_cards[-1]
+            if len(self.table.community_cards) == 5:
+                self._check_destiny_card(card)
+                if self.end_round:
+                    return
+            self._trigger_skills(TriggerPoint.AFTER_CARD_REVEALED)
+            if self.end_round:
+                return
+
     def _check_destiny_card(self, card: 'Card'):
-        """
-        检查翻开的牌是否触发命运牌效果。
-        
-        参数:
-            card: 翻开的牌
-        """
-        # 获取当前活跃玩家
-        active_players = [p for p in self.table.players if p.is_active]
-        
-        # 检查命运牌
-        trigger_info = self.destiny_manager.check_destiny_cards(card, active_players, self)
-        
-        # 如果有命运牌被触发，输出触发信息
-        if trigger_info:
-            print(f"\n命运牌触发: {trigger_info['result']['message']}")
-            
-            # 更新任务进度
-            self.task_manager.update_all_tasks("destiny_card_triggered", trigger_info, self.table.players)
-            
-            # 检查任务完成情况
-            self.task_manager.check_task_completion(trigger_info['player']) 
+        # 命运牌触发不受“是否已弃牌”影响：只要对应命运牌被翻出即触发
+        trigger_info = self.destiny_manager.check_destiny_cards(card, self.table.players, self)
+        if not trigger_info:
+            return
+
+        result = trigger_info.get("result", {})
+        print(f"\n命运牌触发: {result.get('message', '')}")
+
+        if "chips_created" in result:
+            self.total_chips_created += int(result["chips_created"])
+        if "chips_destroyed" in result:
+            self.total_chips_destroyed += int(result["chips_destroyed"])
+        if result.get("force_showdown"):
+            self.force_showdown = True
+
+        self._check_and_complete_tasks()
